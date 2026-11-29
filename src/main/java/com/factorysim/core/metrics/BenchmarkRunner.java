@@ -22,8 +22,7 @@ public class BenchmarkRunner {
             Files.createDirectories(outDir);
             Path csvFile = outDir.resolve("benchmark_summary_seed_" + seed + ".csv");
             try (BufferedWriter writer = Files.newBufferedWriter(csvFile)) {
-                writer.write("module,algorithm,input_size,seed,wall_time_ms,p50_ms,p95_ms,op_count,quality_metric,baseline_gap_pct,validator_pass
-");
+                writer.write("module,algorithm,input_size,seed,wall_time_ms,p50_ms,p95_ms,op_count,quality_metric,baseline_gap_pct,validator_pass");
                 // TODO [M1-4.2, M2-4.3, M3-4.2]: Invoke Part 1, Part 2, and Part 3 scaling benchmarks here.
             }
             System.out.println("[BenchmarkRunner] Wrote template CSV: " + csvFile.toAbsolutePath());
