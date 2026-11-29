@@ -1,0 +1,180 @@
+{
+  "orders": [
+    {
+      "orderId": "ORD-001",
+      "arrivalTick": 5,
+      "deadlineTick": 120,
+      "destNodeId": 14,
+      "priorityValue": 50.0,
+      "totalWeight": 6,
+      "totalVolume": 4,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-A01",
+          "qty": 1
+        },
+        {
+          "sku": "SKU-B01",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-002",
+      "arrivalTick": 6,
+      "deadlineTick": 110,
+      "destNodeId": 27,
+      "priorityValue": 65.0,
+      "totalWeight": 8,
+      "totalVolume": 5,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-A02",
+          "qty": 1
+        },
+        {
+          "sku": "SKU-C01",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-003",
+      "arrivalTick": 8,
+      "deadlineTick": 140,
+      "destNodeId": 42,
+      "priorityValue": 40.0,
+      "totalWeight": 5,
+      "totalVolume": 3,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-A03",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-004",
+      "arrivalTick": 10,
+      "deadlineTick": 100,
+      "destNodeId": 58,
+      "priorityValue": 80.0,
+      "totalWeight": 7,
+      "totalVolume": 5,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-B02",
+          "qty": 1
+        },
+        {
+          "sku": "SKU-D01",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-005",
+      "arrivalTick": 12,
+      "deadlineTick": 150,
+      "destNodeId": 73,
+      "priorityValue": 45.0,
+      "totalWeight": 6,
+      "totalVolume": 4,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-C02",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-006",
+      "arrivalTick": 15,
+      "deadlineTick": 130,
+      "destNodeId": 88,
+      "priorityValue": 55.0,
+      "totalWeight": 5,
+      "totalVolume": 4,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-B03",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-007",
+      "arrivalTick": 18,
+      "deadlineTick": 160,
+      "destNodeId": 105,
+      "priorityValue": 35.0,
+      "totalWeight": 4,
+      "totalVolume": 3,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-C03",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "ORD-008",
+      "arrivalTick": 20,
+      "deadlineTick": 125,
+      "destNodeId": 120,
+      "priorityValue": 70.0,
+      "totalWeight": 7,
+      "totalVolume": 5,
+      "rush": false,
+      "lines": [
+        {
+          "sku": "SKU-D02",
+          "qty": 1
+        },
+        {
+          "sku": "SKU-A01",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "RUSH-01",
+      "arrivalTick": 35,
+      "deadlineTick": 90,
+      "destNodeId": 33,
+      "priorityValue": 95.0,
+      "totalWeight": 4,
+      "totalVolume": 3,
+      "rush": true,
+      "lines": [
+        {
+          "sku": "SKU-A02",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "orderId": "RUSH-02",
+      "arrivalTick": 48,
+      "deadlineTick": 105,
+      "destNodeId": 96,
+      "priorityValue": 90.0,
+      "totalWeight": 5,
+      "totalVolume": 3,
+      "rush": true,
+      "lines": [
+        {
+          "sku": "SKU-B01",
+          "qty": 1
+        }
+      ]
+    }
+  ]
+}

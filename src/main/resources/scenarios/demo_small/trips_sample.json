@@ -1,0 +1,42 @@
+{
+  "trips": [
+    {
+      "tripId": "TRIP-001",
+      "carId": "VAN-1",
+      "weightCap": 25,
+      "volumeCap": 20,
+      "dispatchTick": 10,
+      "orderIds": [
+        "ORD-001",
+        "ORD-002",
+        "ORD-003",
+        "ORD-004"
+      ],
+      "destNodeIds": [
+        14,
+        27,
+        42,
+        58
+      ]
+    },
+    {
+      "tripId": "TRIP-002",
+      "carId": "VAN-2",
+      "weightCap": 25,
+      "volumeCap": 20,
+      "dispatchTick": 12,
+      "orderIds": [
+        "ORD-005",
+        "ORD-006",
+        "ORD-007",
+        "ORD-008"
+      ],
+      "destNodeIds": [
+        73,
+        88,
+        105,
+        120
+      ]
+    }
+  ]
+}

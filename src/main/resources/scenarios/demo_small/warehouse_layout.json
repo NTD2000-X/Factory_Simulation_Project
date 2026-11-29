@@ -1,0 +1,774 @@
+{
+  "rows": 16,
+  "cols": 24,
+  "dockPos": {
+    "row": 14,
+    "col": 12
+  },
+  "zones": [
+    "GENERAL",
+    "COLD",
+    "FRAGILE",
+    "HEAVY"
+  ],
+  "walls": [
+    [
+      0,
+      0
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      2
+    ],
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      0,
+      7
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      0,
+      9
+    ],
+    [
+      0,
+      10
+    ],
+    [
+      0,
+      11
+    ],
+    [
+      0,
+      12
+    ],
+    [
+      0,
+      13
+    ],
+    [
+      0,
+      14
+    ],
+    [
+      0,
+      15
+    ],
+    [
+      0,
+      16
+    ],
+    [
+      0,
+      17
+    ],
+    [
+      0,
+      18
+    ],
+    [
+      0,
+      19
+    ],
+    [
+      0,
+      20
+    ],
+    [
+      0,
+      21
+    ],
+    [
+      0,
+      22
+    ],
+    [
+      0,
+      23
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      1,
+      23
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      2,
+      23
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      3,
+      23
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      4,
+      23
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      5,
+      23
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      6,
+      23
+    ],
+    [
+      7,
+      0
+    ],
+    [
+      7,
+      23
+    ],
+    [
+      8,
+      0
+    ],
+    [
+      8,
+      23
+    ],
+    [
+      9,
+      0
+    ],
+    [
+      9,
+      23
+    ],
+    [
+      10,
+      0
+    ],
+    [
+      10,
+      23
+    ],
+    [
+      11,
+      0
+    ],
+    [
+      11,
+      23
+    ],
+    [
+      12,
+      0
+    ],
+    [
+      12,
+      23
+    ],
+    [
+      13,
+      0
+    ],
+    [
+      13,
+      23
+    ],
+    [
+      14,
+      0
+    ],
+    [
+      14,
+      23
+    ],
+    [
+      15,
+      0
+    ],
+    [
+      15,
+      23
+    ]
+  ],
+  "shelves": [
+    {
+      "slotId": "S-001",
+      "row": 2,
+      "col": 2,
+      "accessRow": 3,
+      "accessCol": 2,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-002",
+      "row": 2,
+      "col": 3,
+      "accessRow": 3,
+      "accessCol": 3,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-003",
+      "row": 2,
+      "col": 5,
+      "accessRow": 3,
+      "accessCol": 5,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-004",
+      "row": 2,
+      "col": 6,
+      "accessRow": 3,
+      "accessCol": 6,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-005",
+      "row": 2,
+      "col": 8,
+      "accessRow": 3,
+      "accessCol": 8,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-006",
+      "row": 2,
+      "col": 9,
+      "accessRow": 3,
+      "accessCol": 9,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-007",
+      "row": 2,
+      "col": 14,
+      "accessRow": 3,
+      "accessCol": 14,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-008",
+      "row": 2,
+      "col": 15,
+      "accessRow": 3,
+      "accessCol": 15,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-009",
+      "row": 2,
+      "col": 17,
+      "accessRow": 3,
+      "accessCol": 17,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-010",
+      "row": 2,
+      "col": 18,
+      "accessRow": 3,
+      "accessCol": 18,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-011",
+      "row": 2,
+      "col": 20,
+      "accessRow": 3,
+      "accessCol": 20,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-012",
+      "row": 2,
+      "col": 21,
+      "accessRow": 3,
+      "accessCol": 21,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-013",
+      "row": 4,
+      "col": 2,
+      "accessRow": 5,
+      "accessCol": 2,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-014",
+      "row": 4,
+      "col": 3,
+      "accessRow": 5,
+      "accessCol": 3,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-015",
+      "row": 4,
+      "col": 5,
+      "accessRow": 5,
+      "accessCol": 5,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-016",
+      "row": 4,
+      "col": 6,
+      "accessRow": 5,
+      "accessCol": 6,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-017",
+      "row": 4,
+      "col": 8,
+      "accessRow": 5,
+      "accessCol": 8,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-018",
+      "row": 4,
+      "col": 9,
+      "accessRow": 5,
+      "accessCol": 9,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-019",
+      "row": 4,
+      "col": 14,
+      "accessRow": 5,
+      "accessCol": 14,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-020",
+      "row": 4,
+      "col": 15,
+      "accessRow": 5,
+      "accessCol": 15,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-021",
+      "row": 4,
+      "col": 17,
+      "accessRow": 5,
+      "accessCol": 17,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-022",
+      "row": 4,
+      "col": 18,
+      "accessRow": 5,
+      "accessCol": 18,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-023",
+      "row": 4,
+      "col": 20,
+      "accessRow": 5,
+      "accessCol": 20,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-024",
+      "row": 4,
+      "col": 21,
+      "accessRow": 5,
+      "accessCol": 21,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-025",
+      "row": 6,
+      "col": 2,
+      "accessRow": 7,
+      "accessCol": 2,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-026",
+      "row": 6,
+      "col": 3,
+      "accessRow": 7,
+      "accessCol": 3,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-027",
+      "row": 6,
+      "col": 5,
+      "accessRow": 7,
+      "accessCol": 5,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-028",
+      "row": 6,
+      "col": 6,
+      "accessRow": 7,
+      "accessCol": 6,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-029",
+      "row": 6,
+      "col": 8,
+      "accessRow": 7,
+      "accessCol": 8,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-030",
+      "row": 6,
+      "col": 9,
+      "accessRow": 7,
+      "accessCol": 9,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-031",
+      "row": 6,
+      "col": 14,
+      "accessRow": 7,
+      "accessCol": 14,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-032",
+      "row": 6,
+      "col": 15,
+      "accessRow": 7,
+      "accessCol": 15,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-033",
+      "row": 6,
+      "col": 17,
+      "accessRow": 7,
+      "accessCol": 17,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-034",
+      "row": 6,
+      "col": 18,
+      "accessRow": 7,
+      "accessCol": 18,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-035",
+      "row": 6,
+      "col": 20,
+      "accessRow": 7,
+      "accessCol": 20,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-036",
+      "row": 6,
+      "col": 21,
+      "accessRow": 7,
+      "accessCol": 21,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-037",
+      "row": 8,
+      "col": 2,
+      "accessRow": 9,
+      "accessCol": 2,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-038",
+      "row": 8,
+      "col": 3,
+      "accessRow": 9,
+      "accessCol": 3,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-039",
+      "row": 8,
+      "col": 5,
+      "accessRow": 9,
+      "accessCol": 5,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-040",
+      "row": 8,
+      "col": 6,
+      "accessRow": 9,
+      "accessCol": 6,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-041",
+      "row": 8,
+      "col": 8,
+      "accessRow": 9,
+      "accessCol": 8,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-042",
+      "row": 8,
+      "col": 9,
+      "accessRow": 9,
+      "accessCol": 9,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-043",
+      "row": 8,
+      "col": 14,
+      "accessRow": 9,
+      "accessCol": 14,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-044",
+      "row": 8,
+      "col": 15,
+      "accessRow": 9,
+      "accessCol": 15,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-045",
+      "row": 8,
+      "col": 17,
+      "accessRow": 9,
+      "accessCol": 17,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-046",
+      "row": 8,
+      "col": 18,
+      "accessRow": 9,
+      "accessCol": 18,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-047",
+      "row": 8,
+      "col": 20,
+      "accessRow": 9,
+      "accessCol": 20,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-048",
+      "row": 8,
+      "col": 21,
+      "accessRow": 9,
+      "accessCol": 21,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-049",
+      "row": 10,
+      "col": 2,
+      "accessRow": 11,
+      "accessCol": 2,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-050",
+      "row": 10,
+      "col": 3,
+      "accessRow": 11,
+      "accessCol": 3,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-051",
+      "row": 10,
+      "col": 5,
+      "accessRow": 11,
+      "accessCol": 5,
+      "zoneId": 0,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-052",
+      "row": 10,
+      "col": 6,
+      "accessRow": 11,
+      "accessCol": 6,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-053",
+      "row": 10,
+      "col": 8,
+      "accessRow": 11,
+      "accessCol": 8,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-054",
+      "row": 10,
+      "col": 9,
+      "accessRow": 11,
+      "accessCol": 9,
+      "zoneId": 1,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-055",
+      "row": 10,
+      "col": 14,
+      "accessRow": 11,
+      "accessCol": 14,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-056",
+      "row": 10,
+      "col": 15,
+      "accessRow": 11,
+      "accessCol": 15,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-057",
+      "row": 10,
+      "col": 17,
+      "accessRow": 11,
+      "accessCol": 17,
+      "zoneId": 2,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-058",
+      "row": 10,
+      "col": 18,
+      "accessRow": 11,
+      "accessCol": 18,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-059",
+      "row": 10,
+      "col": 20,
+      "accessRow": 11,
+      "accessCol": 20,
+      "zoneId": 3,
+      "maxCap": 20
+    },
+    {
+      "slotId": "S-060",
+      "row": 10,
+      "col": 21,
+      "accessRow": 11,
+      "accessCol": 21,
+      "zoneId": 3,
+      "maxCap": 20
+    }
+  ]
+}
