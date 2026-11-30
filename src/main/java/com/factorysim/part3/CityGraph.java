@@ -20,17 +20,23 @@ public class CityGraph {
     private final List<TramLine> tramLines;
     private int graphEventVersion = 0;
 
-    public CityGraph(int depotNodeId, double maxSpeedMps, List<CityNode> nodes, List<CityEdge> edges, List<TramLine> tramLines) {
+    public CityGraph(int depotNodeId, double maxSpeedMps, List<CityNode> nodes,
+                     List<CityEdge> edges, List<TramLine> tramLines) {
         this.depotNodeId = depotNodeId;
         this.maxSpeedMps = maxSpeedMps;
-        this.tramLines = new ArrayList<>(tramLines);
-        for (CityNode n : nodes) {
-            nodesById.put(n.id(), n);
-            adj.put(n.id(), new ArrayList<>());
+        this.tramLines = tramLines != null ? new ArrayList<>(tramLines) : new ArrayList<>();
+
+        if (nodes != null) {
+            for (CityNode n : nodes) {
+                nodesById.put(n.id(), n);
+                adj.putIfAbsent(n.id(), new ArrayList<>());
+            }
         }
-        for (CityEdge e : edges) {
-            edgesById.put(e.getId(), e);
-            adj.computeIfAbsent(e.getFrom(), k -> new ArrayList<>()).add(e);
+        if (edges != null) {
+            for (CityEdge e : edges) {
+                edgesById.put(e.getId(), e);
+                adj.computeIfAbsent(e.getFrom(), k -> new ArrayList<>()).add(e);
+            }
         }
     }
 
@@ -38,7 +44,12 @@ public class CityGraph {
     public double getMaxSpeedMps() { return maxSpeedMps; }
     public CityNode getNode(int id) { return nodesById.get(id); }
     public CityEdge getEdge(int id) { return edgesById.get(id); }
-    public List<CityEdge> outgoing(int nodeId) { return adj.getOrDefault(nodeId, Collections.emptyList()); }
+
+    public List<CityEdge> outgoing(int nodeId) {
+        List<CityEdge> list = adj.get(nodeId);
+        return list == null ? Collections.emptyList() : Collections.unmodifiableList(list);
+    }
+
     public Map<Integer, CityNode> getNodes() { return Collections.unmodifiableMap(nodesById); }
     public Map<Integer, CityEdge> getEdges() { return Collections.unmodifiableMap(edgesById); }
     public List<TramLine> getTramLines() { return Collections.unmodifiableList(tramLines); }

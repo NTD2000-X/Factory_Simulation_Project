@@ -20,28 +20,43 @@ import java.util.PriorityQueue;
 public class TdAStarSolver {
     private record State(int nodeId, int arrivalTick, double fScore) {}
 
-    public RouteLeg solve(CityGraph graph, FifoCostModel costModel, int fromNode, int toNode, int departTick, StatsCounter stats) {
+    public RouteLeg solve(CityGraph graph, FifoCostModel costModel, int fromNode, int toNode,
+                          int departTick, StatsCounter stats) {
+        if (fromNode == toNode) {
+            return new RouteLeg(fromNode, toNode, List.of(fromNode), departTick, departTick, 0);
+        }
+
         CityNode goal = graph.getNode(toNode);
         Map<Integer, Integer> bestArr = new HashMap<>();
-        Map<Integer, Integer> parent = new HashMap<>();
+        Map<Integer, Integer> parentNode = new HashMap<>();
+        Map<Integer, CityEdge> parentEdge = new HashMap<>();
         PriorityQueue<State> pq = new PriorityQueue<>(Comparator.comparingDouble(State::fScore));
 
         bestArr.put(fromNode, departTick);
-        pq.offer(new State(fromNode, departTick, departTick + heuristic(graph.getNode(fromNode), goal, graph.getMaxSpeedMps())));
+        pq.offer(new State(
+                fromNode,
+                departTick,
+                departTick + heuristic(graph.getNode(fromNode), goal, graph.getMaxSpeedMps())
+        ));
 
         while (!pq.isEmpty()) {
             State cur = pq.poll();
             stats.heapPops++;
-            if (cur.arrivalTick() > bestArr.getOrDefault(cur.nodeId(), Integer.MAX_VALUE)) continue;
+            if (cur.arrivalTick() > bestArr.getOrDefault(cur.nodeId(), Integer.MAX_VALUE)) {
+                continue;
+            }
             stats.nodesExpanded++;
-            if (cur.nodeId() == toNode) break;
+            if (cur.nodeId() == toNode) {
+                break;
+            }
 
             for (CityEdge e : graph.outgoing(cur.nodeId())) {
                 if (e.isClosed()) continue;
                 int nextArr = costModel.arrivalTime(e, cur.arrivalTick());
                 if (nextArr < bestArr.getOrDefault(e.getTo(), Integer.MAX_VALUE)) {
                     bestArr.put(e.getTo(), nextArr);
-                    parent.put(e.getTo(), cur.nodeId());
+                    parentNode.put(e.getTo(), cur.nodeId());
+                    parentEdge.put(e.getTo(), e);
                     double h = heuristic(graph.getNode(e.getTo()), goal, graph.getMaxSpeedMps());
                     pq.offer(new State(e.getTo(), nextArr, nextArr + h));
                 }
@@ -53,12 +68,26 @@ public class TdAStarSolver {
         }
 
         List<Integer> path = new ArrayList<>();
-        for (Integer cur = toNode; cur != null; cur = parent.get(cur)) {
+        List<CityEdge> edges = new ArrayList<>();
+        for (Integer cur = toNode; cur != null; cur = parentNode.get(cur)) {
             path.add(cur);
-            if (cur == fromNode) break;
+            if (cur.equals(fromNode)) break;
+            CityEdge used = parentEdge.get(cur);
+            if (used != null) edges.add(used);
         }
         Collections.reverse(path);
-        return new RouteLeg(fromNode, toNode, path, departTick, bestArr.get(toNode), 0);
+        Collections.reverse(edges);
+
+        int simTick = departTick;
+        int totalTramWait = 0;
+        for (CityEdge edge : edges) {
+            int arrBeforeTram = simTick + costModel.edgeTravelTicks(edge, simTick);
+            int wait = costModel.getTramSchedule().tramWaitTicks(edge.getTo(), arrBeforeTram);
+            totalTramWait += wait;
+            simTick = costModel.arrivalTime(edge, simTick);
+        }
+
+        return new RouteLeg(fromNode, toNode, path, departTick, bestArr.get(toNode), totalTramWait);
     }
 
     private double heuristic(CityNode a, CityNode b, double maxSpeedMps) {

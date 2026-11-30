@@ -11,6 +11,8 @@ import java.util.List;
  * Enforces non-overtaking monotonicity: for all t1 < t2, arrivalTime(e, t1) <= arrivalTime(e, t2).
  */
 public class FifoCostModel {
+    private static final int DEFAULT_LOOKBACK_TICKS = 20;
+
     private final TramSchedule tramSchedule;
     private final List<TrafficEvent> activeJams = new ArrayList<>();
 
@@ -18,14 +20,25 @@ public class FifoCostModel {
         this.tramSchedule = tramSchedule;
     }
 
+    public TramSchedule getTramSchedule() {
+        return tramSchedule;
+    }
+
     public void addJam(TrafficEvent jam) {
-        activeJams.add(jam);
+        if (jam != null) {
+            activeJams.add(jam);
+        }
+    }
+
+    public int edgeTravelTicks(CityEdge edge, int departTick) {
+        if (edge.isClosed()) return Integer.MAX_VALUE;
+        double mult = trafficMultiplier(edge, departTick);
+        return Math.max(1, (int) Math.ceil(edge.baseTravelTicks() * mult));
     }
 
     public int rawArrivalTime(CityEdge edge, int departTick) {
         if (edge.isClosed()) return Integer.MAX_VALUE;
-        double mult = trafficMultiplier(edge, departTick);
-        int travel = Math.max(1, (int) Math.ceil(edge.baseTravelTicks() * mult));
+        int travel = edgeTravelTicks(edge, departTick);
         int arrBeforeTram = departTick + travel;
         int tramWait = tramSchedule.tramWaitTicks(edge.getTo(), arrBeforeTram);
         return arrBeforeTram + tramWait;
@@ -33,14 +46,13 @@ public class FifoCostModel {
 
     /**
      * FIFO-clamped arrival time guaranteeing non-overtaking even when traffic jams clear.
-     * TODO [M3-1.2]: Optimize with piecewise-linear ramp-down or cached prefix-max table.
      */
     public int arrivalTime(CityEdge edge, int departTick) {
         if (edge.isClosed()) return Integer.MAX_VALUE;
-        int best = rawArrivalTime(edge, departTick);
-        // Check a short lookback window to prevent overtaking right after a jam clears
-        int lookbackStart = Math.max(0, departTick - 20);
-        for (int t = lookbackStart; t < departTick; t++) {
+        int safeDepart = Math.max(0, departTick);
+        int best = rawArrivalTime(edge, safeDepart);
+        int lookbackStart = Math.max(0, safeDepart - DEFAULT_LOOKBACK_TICKS);
+        for (int t = lookbackStart; t < safeDepart; t++) {
             best = Math.max(best, rawArrivalTime(edge, t));
         }
         return best;
@@ -50,7 +62,7 @@ public class FifoCostModel {
         double mult = 1.0;
         for (TrafficEvent jam : activeJams) {
             if (jam.edgeId() == edge.getId() && tick >= jam.startTick() && tick <= jam.endTick()) {
-                mult = Math.max(mult, jam.multiplier());
+                mult = Math.max(mult, Math.max(1.0, jam.multiplier()));
             }
         }
         return mult;

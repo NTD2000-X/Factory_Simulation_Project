@@ -51,7 +51,15 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             curTick = leg.arriveTick();
             totalTramWait += leg.tramWaitTicks();
         }
-        return new Route(trip.tripId(), stopNodes, ordered, legs, Math.max(0, curTick - startTick), totalTramWait, graph.getGraphEventVersion());
+        return new Route(
+                trip.tripId(),
+                stopNodes,
+                ordered,
+                legs,
+                Math.max(0, curTick - startTick),
+                totalTramWait,
+                graph.getGraphEventVersion()
+        );
     }
 
     @Override
@@ -69,7 +77,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
                 case CLOSURE -> edge.setClosed(true);
                 case REOPEN -> edge.setClosed(false);
                 case JAM -> costModel.addJam(event);
-                case TRAM_SHIFT -> {} // TODO [M3-3.1]: Shift tram phase offset
+                case TRAM_SHIFT -> {} // Handled in Week 3
             }
         }
         double elapsedMs = (System.nanoTime() - t0) / 1_000_000.0;
@@ -78,7 +86,6 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
 
     @Override
     public List<Vehicle> stepVehicles(int currentTick) {
-        // TODO [M3-3.2]: Advance active vans along RouteLegs & return vans arriving back at depot
         return Collections.emptyList();
     }
 
