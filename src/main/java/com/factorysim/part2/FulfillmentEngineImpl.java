@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** [M2] Main Part 2 engine wiring intake, picking, Knapsack trips, and LIFO loading. */
+/** [M2] Main Part 2 engine wiring intake, atomic reservation, picking, Knapsack trips, and LIFO loading. */
 public class FulfillmentEngineImpl implements FulfillmentEngine {
     private final InboundEngine inbound;
     private final OrderIntakeQueue intakeQueue = new OrderIntakeQueue();
@@ -35,19 +35,25 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
     @Override
     public Order.OrderState submitOrder(Order order, int currentTick) {
         intakeQueue.enqueue(order);
-        order.setState(Order.OrderState.QUEUED);
         return order.getState();
     }
 
     @Override
     public Order.OrderState submitRushOrder(Order order, int currentTick, StatsCounter stats) {
-        // TODO [M2-4.2]: Perform cheapest insertion into an active picker tour
+        // Week 1: enqueue into deadline Min-Heap; Week 4 [M2-4.2] adds live cheapest insertion
         return submitOrder(order, currentTick);
+    }
+
+    /** Processes all pending intake orders atomically against Part 1 stock. */
+    public List<OrderIntakeQueue.ReservationOutcome> processPendingIntake() {
+        GridPos dock = inbound.getWarehouseGrid().getDockPos();
+        return intakeQueue.processAllPending(inbound, dock);
     }
 
     @Override
     public List<Order> stepPickers(int currentTick, StatsCounter stats) {
-        // TODO [M2-3.1]: Advance pickers 1 tile/tick along planned A*+2-Opt tours
+        processPendingIntake();
+        // TODO [M2-2.1 / M2-3.1]: Assign reserved orders to pickers & advance 1 tile/tick along A*+2-Opt tours
         return Collections.emptyList();
     }
 
@@ -58,7 +64,7 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
 
     @Override
     public boolean shouldDispatchTrips(int currentTick, List<Vehicle> availableCars) {
-        return !readyOrders.isEmpty() && !availableCars.isEmpty();
+        return !readyOrders.isEmpty() && availableCars != null && !availableCars.isEmpty();
     }
 
     @Override
@@ -94,5 +100,9 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
     @Override
     public List<Picker> getPickers() {
         return Collections.unmodifiableList(pickers);
+    }
+
+    public OrderIntakeQueue getIntakeQueue() {
+        return intakeQueue;
     }
 }

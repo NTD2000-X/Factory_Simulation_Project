@@ -3,7 +3,7 @@
     {
       "tripId": "TRIP-001",
       "carId": "VAN-1",
-      "weightCap": 25,
+      "weightCap": 30,
       "volumeCap": 20,
       "dispatchTick": 10,
       "orderIds": [
@@ -22,7 +22,7 @@
     {
       "tripId": "TRIP-002",
       "carId": "VAN-2",
-      "weightCap": 25,
+      "weightCap": 30,
       "volumeCap": 20,
       "dispatchTick": 12,
       "orderIds": [
