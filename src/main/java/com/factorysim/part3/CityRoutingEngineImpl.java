@@ -19,6 +19,8 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     private final CityGraph graph;
     private final FifoCostModel costModel;
     private final TdAStarSolver aStar = new TdAStarSolver();
+    private final TdDijkstraSolver tdDijkstra = new TdDijkstraSolver();
+    private final StaticDijkstraBaseline staticBaseline = new StaticDijkstraBaseline();
     private final TdTspSolver tspSolver = new TdTspSolver();
 
     public CityRoutingEngineImpl(CityGraph graph) {
@@ -30,7 +32,27 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     public RouteLeg planRoute(int fromNode, int toNode, int departTick, StatsCounter stats) {
         long t0 = System.nanoTime();
         RouteLeg leg = aStar.solve(graph, costModel, fromNode, toNode, departTick, stats);
-        stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
+        if (stats != null) {
+            stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
+        }
+        return leg;
+    }
+
+    public RouteLeg planRouteTdDijkstra(int fromNode, int toNode, int departTick, StatsCounter stats) {
+        long t0 = System.nanoTime();
+        RouteLeg leg = tdDijkstra.solve(graph, costModel, fromNode, toNode, departTick, stats);
+        if (stats != null) {
+            stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
+        }
+        return leg;
+    }
+
+    public RouteLeg planStaticBaselineRoute(int fromNode, int toNode, int departTick, StatsCounter stats) {
+        long t0 = System.nanoTime();
+        RouteLeg leg = staticBaseline.planStaticRoute(graph, fromNode, toNode, departTick, stats);
+        if (stats != null) {
+            stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
+        }
         return leg;
     }
 
@@ -72,7 +94,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         long t0 = System.nanoTime();
         graph.bumpEventVersion();
         CityEdge edge = graph.getEdge(event.edgeId());
-        if (edge != null) {
+        if (edge != null && event.type() != null) {
             switch (event.type()) {
                 case CLOSURE -> edge.setClosed(true);
                 case REOPEN -> edge.setClosed(false);
