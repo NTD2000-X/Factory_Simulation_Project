@@ -30,6 +30,10 @@ public class FifoCostModel {
         }
     }
 
+    public void clearJams() {
+        activeJams.clear();
+    }
+
     public int edgeTravelTicks(CityEdge edge, int departTick) {
         if (edge.isClosed()) return Integer.MAX_VALUE;
         double mult = trafficMultiplier(edge, departTick);
@@ -58,7 +62,7 @@ public class FifoCostModel {
         return best;
     }
 
-    private double trafficMultiplier(CityEdge edge, int tick) {
+    public double trafficMultiplier(CityEdge edge, int tick) {
         double mult = 1.0;
         for (TrafficEvent jam : activeJams) {
             if (jam.edgeId() == edge.getId() && tick >= jam.startTick() && tick <= jam.endTick()) {

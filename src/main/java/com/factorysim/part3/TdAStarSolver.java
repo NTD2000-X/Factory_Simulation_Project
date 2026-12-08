@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 
 /**
  * [M3-2.2] Exact Time-Dependent A* using admissible heuristic h(u, goal) = Euclidean(u, goal) / V_max.
@@ -22,7 +23,13 @@ public class TdAStarSolver {
 
     public RouteLeg solve(CityGraph graph, FifoCostModel costModel, int fromNode, int toNode,
                           int departTick, StatsCounter stats) {
+        return solve(graph, costModel, fromNode, toNode, departTick, stats, null);
+    }
+
+    public RouteLeg solve(CityGraph graph, FifoCostModel costModel, int fromNode, int toNode,
+                          int departTick, StatsCounter stats, Set<Integer> exploredOut) {
         if (fromNode == toNode) {
+            if (exploredOut != null) exploredOut.add(fromNode);
             return new RouteLeg(fromNode, toNode, List.of(fromNode), departTick, departTick, 0);
         }
         if (graph == null || costModel == null || graph.getNode(fromNode) == null || graph.getNode(toNode) == null) {
@@ -52,6 +59,9 @@ public class TdAStarSolver {
             }
             if (stats != null) {
                 stats.nodesExpanded++;
+            }
+            if (exploredOut != null) {
+                exploredOut.add(cur.nodeId());
             }
             if (cur.nodeId() == toNode) {
                 break;

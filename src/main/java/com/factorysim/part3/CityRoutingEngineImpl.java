@@ -12,26 +12,113 @@ import com.factorysim.core.model.Vehicle;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/** [M3] Main Part 3 engine wiring FIFO cost model, TD-A*, TD-TSP, route cache, and dynamic replanning. */
+/**
+ * [M3-3.1 / M3-3.2] Main Part 3 engine wiring FIFO cost model, TD-A*, TD-Dijkstra,
+ * Static Baseline, TD-TSP, DynamicReplanner, and tick-by-tick vehicle execution.
+ */
 public class CityRoutingEngineImpl implements CityRoutingEngine {
+    public static final class ActiveDispatch {
+        private final Trip trip;
+        private Route route;
+        private Route baselineStaticRoute;
+        private final List<Integer> fullNodePath = new ArrayList<>();
+        private final List<Integer> traversedNodes = new ArrayList<>();
+        private final List<Route> previousRoutes = new ArrayList<>();
+        private int pathCursor = 0;
+        private int totalSimulatedTicks = 0;
+        private int totalTramWaitSuffered = 0;
+
+        public ActiveDispatch(Trip trip, Route route) {
+            this.trip = trip;
+            setRoute(route);
+        }
+
+        public void setRoute(Route newRoute) {
+            if (this.route != null) {
+                this.previousRoutes.add(this.route);
+            }
+            this.route = newRoute;
+            this.fullNodePath.clear();
+            for (RouteLeg leg : newRoute.legs()) {
+                for (int nodeId : leg.nodePath()) {
+                    if (fullNodePath.isEmpty() || fullNodePath.get(fullNodePath.size() - 1) != nodeId) {
+                        fullNodePath.add(nodeId);
+                    }
+                }
+            }
+            this.pathCursor = 0;
+        }
+
+        public Trip getTrip() { return trip; }
+        public Route getRoute() { return route; }
+        public Route getBaselineStaticRoute() { return baselineStaticRoute; }
+        public void setBaselineStaticRoute(Route r) { this.baselineStaticRoute = r; }
+        public List<Integer> getFullNodePath() { return Collections.unmodifiableList(fullNodePath); }
+        public List<Integer> getTraversedNodes() { return Collections.unmodifiableList(traversedNodes); }
+        public List<Route> getPreviousRoutes() { return Collections.unmodifiableList(previousRoutes); }
+        public int getTotalSimulatedTicks() { return totalSimulatedTicks; }
+        public int getTotalTramWaitSuffered() { return totalTramWaitSuffered; }
+    }
+
     private final CityGraph graph;
     private final FifoCostModel costModel;
     private final TdAStarSolver aStar = new TdAStarSolver();
     private final TdDijkstraSolver tdDijkstra = new TdDijkstraSolver();
     private final StaticDijkstraBaseline staticBaseline = new StaticDijkstraBaseline();
     private final TdTspSolver tspSolver = new TdTspSolver();
+    private final DynamicReplanner replanner = new DynamicReplanner(tspSolver);
+
+    private TdTspSolver.RoutingMode routingMode = TdTspSolver.RoutingMode.TD_ASTAR;
+    private TdTspSolver.SequencerMode sequencerMode = TdTspSolver.SequencerMode.NN_TWO_OPT;
+
+    private final Map<String, ActiveDispatch> activeDispatches = new LinkedHashMap<>();
+    private final List<Route> completedRoutes = new ArrayList<>();
+    private final List<Order> deliveredOrders = new ArrayList<>();
+    private final Set<Integer> lastExploredNodes = new HashSet<>();
+
+    private int cumulativeTramWaitAvoided = 0;
+    private int cumulativeStaticTime = 0;
+    private int cumulativeProposedTime = 0;
 
     public CityRoutingEngineImpl(CityGraph graph) {
         this.graph = graph;
         this.costModel = new FifoCostModel(new TramSchedule(graph.getTramLines()));
     }
 
+    public void setRoutingMode(TdTspSolver.RoutingMode mode) {
+        this.routingMode = mode;
+    }
+
+    public TdTspSolver.RoutingMode getRoutingMode() {
+        return routingMode;
+    }
+
+    public void setSequencerMode(TdTspSolver.SequencerMode mode) {
+        this.sequencerMode = mode;
+    }
+
+    public TdTspSolver.SequencerMode getSequencerMode() {
+        return sequencerMode;
+    }
+
     @Override
     public RouteLeg planRoute(int fromNode, int toNode, int departTick, StatsCounter stats) {
         long t0 = System.nanoTime();
-        RouteLeg leg = aStar.solve(graph, costModel, fromNode, toNode, departTick, stats);
+        lastExploredNodes.clear();
+        RouteLeg leg = switch (routingMode) {
+            case TD_ASTAR -> aStar.solve(graph, costModel, fromNode, toNode, departTick, stats, lastExploredNodes);
+            case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, fromNode, toNode, departTick, stats);
+            case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, fromNode, toNode, departTick, stats);
+        };
         if (stats != null) {
             stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
         }
@@ -58,59 +145,293 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
 
     @Override
     public Route planTrip(Trip trip, int startTick, StatsCounter stats) {
-        List<Order> ordered = tspSolver.sequenceStopsHeuristic(graph, costModel, trip.assignedOrders(), startTick, stats);
+        lastExploredNodes.clear();
+        int depot = graph.getDepotNodeId();
+        List<Order> ordered = tspSolver.sequenceStopsHeuristic(
+                graph, costModel, depot, trip.assignedOrders(), startTick, routingMode, sequencerMode, stats
+        );
         List<Integer> stopNodes = ordered.stream().map(Order::getDestNodeId).toList();
         List<RouteLeg> legs = new ArrayList<>();
 
-        int curNode = graph.getDepotNodeId();
+        int curNode = depot;
         int curTick = startTick;
         int totalTramWait = 0;
 
         for (int stop : stopNodes) {
-            RouteLeg leg = planRoute(curNode, stop, curTick, stats);
+            Set<Integer> legExplored = new HashSet<>();
+            long t0 = System.nanoTime();
+            RouteLeg leg = switch (routingMode) {
+                case TD_ASTAR -> aStar.solve(graph, costModel, curNode, stop, curTick, stats, legExplored);
+                case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, curNode, stop, curTick, stats);
+                case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, curNode, stop, curTick, stats);
+            };
+            if (stats != null) {
+                stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
+            }
+            lastExploredNodes.addAll(legExplored);
             legs.add(leg);
+            if (leg.arriveTick() == Integer.MAX_VALUE) {
+                curTick = Integer.MAX_VALUE;
+                break;
+            }
             curNode = stop;
             curTick = leg.arriveTick();
             totalTramWait += leg.tramWaitTicks();
         }
+
+        // Return to depot leg
+        if (curTick < Integer.MAX_VALUE && curNode != depot) {
+            Set<Integer> retExplored = new HashSet<>();
+            RouteLeg retLeg = switch (routingMode) {
+                case TD_ASTAR -> aStar.solve(graph, costModel, curNode, depot, curTick, stats, retExplored);
+                case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, curNode, depot, curTick, stats);
+                case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, curNode, depot, curTick, stats);
+            };
+            lastExploredNodes.addAll(retExplored);
+            legs.add(retLeg);
+            if (retLeg.arriveTick() < Integer.MAX_VALUE) {
+                curTick = retLeg.arriveTick();
+                totalTramWait += retLeg.tramWaitTicks();
+            } else {
+                curTick = Integer.MAX_VALUE;
+            }
+        }
+
+        int totalTicks = (curTick == Integer.MAX_VALUE) ? Integer.MAX_VALUE : Math.max(0, curTick - startTick);
         return new Route(
                 trip.tripId(),
                 stopNodes,
                 ordered,
                 legs,
-                Math.max(0, curTick - startTick),
+                totalTicks,
                 totalTramWait,
                 graph.getGraphEventVersion()
         );
     }
 
+    /** Computes what a static baseline route would suffer in real dynamic simulation for KPI delta display. */
+    public int evaluateStaticBaselineRealTime(Trip trip, int startTick) {
+        int curNode = graph.getDepotNodeId();
+        int simTick = startTick;
+        List<Integer> stops = new ArrayList<>();
+        for (Order o : trip.assignedOrders()) {
+            stops.add(o.getDestNodeId());
+        }
+        stops.add(graph.getDepotNodeId());
+
+        for (int target : stops) {
+            RouteLeg staticLeg = staticBaseline.planStaticRoute(graph, curNode, target, simTick, null);
+            if (staticLeg.nodePath().isEmpty()) {
+                return Integer.MAX_VALUE;
+            }
+            for (int i = 0; i + 1 < staticLeg.nodePath().size(); i++) {
+                int u = staticLeg.nodePath().get(i);
+                int v = staticLeg.nodePath().get(i + 1);
+                CityEdge edge = findEdge(u, v);
+                if (edge == null || edge.isClosed()) {
+                    return Integer.MAX_VALUE;
+                }
+                simTick = costModel.arrivalTime(edge, simTick);
+            }
+            curNode = target;
+        }
+        return simTick - startTick;
+    }
+
     @Override
     public void dispatchVehicle(Trip trip, Route route, int currentTick) {
-        trip.vehicle().setState(Vehicle.VehicleState.EN_ROUTE);
+        Vehicle v = trip.vehicle();
+        int depot = graph.getDepotNodeId();
+        v.setCurrentNode(depot);
+        v.setNextNode(depot);
+        v.setEtaNextNode(currentTick);
+        v.setState(Vehicle.VehicleState.EN_ROUTE);
+
+        // If caller hasn't loaded cargoStack yet (e.g., standalone Tab 3), load reverse route order automatically
+        if (v.getCargoStack().isEmpty() && route.orderedOrders() != null) {
+            List<Order> seq = route.orderedOrders();
+            for (int i = seq.size() - 1; i >= 0; i--) {
+                Order o = seq.get(i);
+                o.setState(Order.OrderState.LOADED);
+                v.getCargoStack().push(o);
+            }
+        }
+
+        ActiveDispatch dispatch = new ActiveDispatch(trip, route);
+        dispatch.traversedNodes.add(depot);
+        activeDispatches.put(v.getCarId(), dispatch);
+
+        // Immediately start first edge traversal at currentTick
+        advanceVehicleNodeProgress(dispatch, currentTick);
     }
 
     @Override
     public ReplanReport applyEvent(TrafficEvent event, int currentTick, StatsCounter stats) {
         long t0 = System.nanoTime();
         graph.bumpEventVersion();
-        CityEdge edge = graph.getEdge(event.edgeId());
-        if (edge != null && event.type() != null) {
+
+        if (event != null && event.type() != null) {
             switch (event.type()) {
-                case CLOSURE -> edge.setClosed(true);
-                case REOPEN -> edge.setClosed(false);
+                case CLOSURE -> {
+                    CityEdge edge = graph.getEdge(event.edgeId());
+                    if (edge != null) edge.setClosed(true);
+                }
+                case REOPEN -> {
+                    CityEdge edge = graph.getEdge(event.edgeId());
+                    if (edge != null) edge.setClosed(false);
+                }
                 case JAM -> costModel.addJam(event);
-                case TRAM_SHIFT -> {} // Handled in Week 3
+                case TRAM_SHIFT -> {
+                    int delta = (int) Math.round(event.multiplier());
+                    if (delta == 0) delta = 4;
+                    costModel.getTramSchedule().shiftTimetable(event.tramLineId(), delta);
+                }
             }
         }
+
+        int affected = 0;
+        for (ActiveDispatch dispatch : activeDispatches.values()) {
+            Vehicle v = dispatch.getTrip().vehicle();
+            if (v.getState() != Vehicle.VehicleState.EN_ROUTE && v.getState() != Vehicle.VehicleState.RETURNING) {
+                continue;
+            }
+            int eid = (event != null) ? event.edgeId() : -1;
+            String tid = (event != null) ? event.tramLineId() : null;
+            if (!replanner.routeAffectedBy(graph, dispatch.getRoute(), eid, tid)) {
+                continue;
+            }
+
+            List<Order> undelivered = new ArrayList<>(v.getCargoStack());
+            Route replanned = replanner.replanActiveVehicle(
+                    graph, costModel, dispatch.getTrip(), dispatch.getRoute(),
+                    undelivered, currentTick, routingMode, sequencerMode, stats
+            );
+            dispatch.setRoute(replanned);
+
+            // Reorder LIFO stack to match new stop order so 0-rehandle invariant holds
+            v.getCargoStack().clear();
+            List<Order> newOrderSeq = replanned.orderedOrders();
+            for (int i = newOrderSeq.size() - 1; i >= 0; i--) {
+                v.getCargoStack().push(newOrderSeq.get(i));
+            }
+            affected++;
+        }
+
         double elapsedMs = (System.nanoTime() - t0) / 1_000_000.0;
-        return new ReplanReport(event.eventId(), 0, elapsedMs);
+        if (stats != null) {
+            stats.recordLatencyMs(elapsedMs);
+        }
+        return new ReplanReport(event == null ? "EVENT" : event.eventId(), affected, elapsedMs);
     }
 
     @Override
     public List<Vehicle> stepVehicles(int currentTick) {
-        return Collections.emptyList();
+        List<Vehicle> returnedToDepot = new ArrayList<>();
+        Iterator<Map.Entry<String, ActiveDispatch>> it = activeDispatches.entrySet().iterator();
+        while (it.hasNext()) {
+            ActiveDispatch dispatch = it.next().getValue();
+            Vehicle v = dispatch.getTrip().vehicle();
+            dispatch.totalSimulatedTicks++;
+
+            // Check if vehicle arrived at nextNode on this tick
+            if (v.getCurrentNode() != v.getNextNode() && currentTick >= v.getEtaNextNode()) {
+                v.setCurrentNode(v.getNextNode());
+                if (dispatch.traversedNodes.isEmpty()
+                        || dispatch.traversedNodes.get(dispatch.traversedNodes.size() - 1) != v.getCurrentNode()) {
+                    dispatch.traversedNodes.add(v.getCurrentNode());
+                }
+                dispatch.pathCursor++;
+            }
+
+            // Process deliveries and initiate next edge traversal while at an intersection
+            if (v.getCurrentNode() == v.getNextNode()) {
+                deliverOrdersAtCurrentNode(v, currentTick);
+                advanceVehicleNodeProgress(dispatch, currentTick);
+
+                // Check completion back at depot
+                if (v.getCargoStack().isEmpty()
+                        && v.getCurrentNode() == graph.getDepotNodeId()
+                        && v.getCurrentNode() == v.getNextNode()) {
+                    v.setState(Vehicle.VehicleState.IDLE_AT_DEPOT);
+                    completedRoutes.add(dispatch.getRoute());
+                    cumulativeProposedTime += dispatch.totalSimulatedTicks;
+                    int staticEst = evaluateStaticBaselineRealTime(dispatch.getTrip(), dispatch.getTrip().dispatchTick());
+                    if (staticEst < Integer.MAX_VALUE) {
+                        cumulativeStaticTime += staticEst;
+                    }
+                    returnedToDepot.add(v);
+                    it.remove();
+                }
+            }
+        }
+        return returnedToDepot;
+    }
+
+    private void deliverOrdersAtCurrentNode(Vehicle v, int currentTick) {
+        Deque<Order> stack = v.getCargoStack();
+        while (!stack.isEmpty() && stack.peek().getDestNodeId() == v.getCurrentNode()) {
+            Order delivered = stack.pop();
+            if (currentTick > delivered.getDeadlineTick()) {
+                delivered.setState(Order.OrderState.LATE);
+            } else {
+                delivered.setState(Order.OrderState.DELIVERED);
+            }
+            deliveredOrders.add(delivered);
+        }
+        if (stack.isEmpty() && v.getState() == Vehicle.VehicleState.EN_ROUTE) {
+            v.setState(Vehicle.VehicleState.RETURNING);
+        }
+    }
+
+    private void advanceVehicleNodeProgress(ActiveDispatch dispatch, int currentTick) {
+        Vehicle v = dispatch.getTrip().vehicle();
+        List<Integer> path = dispatch.getFullNodePath();
+        if (path.isEmpty() || dispatch.pathCursor + 1 >= path.size()) {
+            v.setNextNode(v.getCurrentNode());
+            v.setEtaNextNode(currentTick);
+            return;
+        }
+
+        int u = path.get(dispatch.pathCursor);
+        int next = path.get(dispatch.pathCursor + 1);
+        CityEdge edge = findEdge(u, next);
+        if (edge == null || edge.isClosed()) {
+            v.setNextNode(u);
+            v.setEtaNextNode(currentTick);
+            return;
+        }
+
+        int arrTick = costModel.arrivalTime(edge, currentTick);
+        int travelOnly = costModel.edgeTravelTicks(edge, currentTick);
+        int wait = Math.max(0, arrTick - (currentTick + travelOnly));
+        dispatch.totalTramWaitSuffered += wait;
+
+        v.setCurrentNode(u);
+        v.setNextNode(next);
+        v.setEtaNextNode(arrTick);
+    }
+
+    private CityEdge findEdge(int u, int v) {
+        CityEdge best = null;
+        int bestTicks = Integer.MAX_VALUE;
+        for (CityEdge e : graph.outgoing(u)) {
+            if (e.getTo() == v && !e.isClosed()) {
+                int ticks = e.baseTravelTicks();
+                if (ticks < bestTicks) {
+                    bestTicks = ticks;
+                    best = e;
+                }
+            }
+        }
+        return best;
     }
 
     public CityGraph getGraph() { return graph; }
     public FifoCostModel getCostModel() { return costModel; }
+    public Map<String, ActiveDispatch> getActiveDispatches() { return Collections.unmodifiableMap(activeDispatches); }
+    public List<Route> getCompletedRoutes() { return Collections.unmodifiableList(completedRoutes); }
+    public List<Order> getDeliveredOrders() { return Collections.unmodifiableList(deliveredOrders); }
+    public Set<Integer> getLastExploredNodes() { return Collections.unmodifiableSet(lastExploredNodes); }
+    public int getCumulativeProposedTime() { return cumulativeProposedTime; }
+    public int getCumulativeStaticTime() { return cumulativeStaticTime; }
 }
