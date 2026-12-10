@@ -7,22 +7,38 @@ import com.factorysim.core.model.GridPos;
 import com.factorysim.core.model.Order;
 import com.factorysim.core.model.Picker;
 import com.factorysim.core.model.Route;
+import com.factorysim.core.model.StockAllocation;
 import com.factorysim.core.model.Trip;
 import com.factorysim.core.model.Vehicle;
+import com.factorysim.part3.CityGraph;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-/** [M2] Main Part 2 engine wiring intake, atomic reservation, picking, Knapsack trips, and LIFO loading. */
+/**
+ * [M2] Main Part 2 engine wiring Week 1 (OrderIntakeQueue atomic reservations)
+ * and Week 2 (WarehousePathfinder A*, SShapeBaseline, PickerAssigner,
+ * PickTourSolver NN+2-Opt, TripBuilder Angular Sweep + 0/1 Knapsack DP) + LIFO Loader.
+ */
 public class FulfillmentEngineImpl implements FulfillmentEngine {
     private final InboundEngine inbound;
     private final OrderIntakeQueue intakeQueue = new OrderIntakeQueue();
+    private final WarehousePathfinder pathfinder = new WarehousePathfinder();
+    private final SShapeBaseline sShapeBaseline = new SShapeBaseline();
+    private final PickerAssigner pickerAssigner = new PickerAssigner();
+    private final PickTourSolver tourSolver = new PickTourSolver();
     private final TripBuilder tripBuilder = new TripBuilder();
     private final LifoCarLoader lifoLoader = new LifoCarLoader();
+
     private final List<Picker> pickers = new ArrayList<>();
     private final List<Order> readyOrders = new ArrayList<>();
-    private int tripSeq = 1;
+    private final Map<String, PickTourSolver.TourPlan> activeTours = new HashMap<>();
+
+    private CityGraph cityGraph;
+    private boolean useKnapsackDp = true;
 
     public FulfillmentEngineImpl(InboundEngine inbound, int pickerCount) {
         this.inbound = inbound;
@@ -30,6 +46,14 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
         for (int i = 1; i <= pickerCount; i++) {
             pickers.add(new Picker("P" + i, dock, 5));
         }
+    }
+
+    public void setCityGraph(CityGraph cityGraph) {
+        this.cityGraph = cityGraph;
+    }
+
+    public void setUseKnapsackDp(boolean useKnapsackDp) {
+        this.useKnapsackDp = useKnapsackDp;
     }
 
     @Override
@@ -40,7 +64,7 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
 
     @Override
     public Order.OrderState submitRushOrder(Order order, int currentTick, StatsCounter stats) {
-        // Week 1: enqueue into deadline Min-Heap; Week 4 [M2-4.2] adds live cheapest insertion
+        // Week 4 [M2-4.2] upgrades to live cheapest insertion on active picker tour
         return submitOrder(order, currentTick);
     }
 
@@ -50,16 +74,51 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
         return intakeQueue.processAllPending(inbound, dock);
     }
 
+    /**
+     * Week 2 helper: assigns all newly reserved stock allocations to pickers using
+     * Zone/Aisle Batching + Least-Loaded Greedy and plans each picker's A* + NN + 2-Opt tour.
+     */
+    public PickerAssigner.AssignmentResult assignAndPlanReservedPicks(StatsCounter stats) {
+        List<StockAllocation> pendingAllocs = new ArrayList<>();
+        for (Order o : intakeQueue.getReservedOrders()) {
+            if (o.getState() == Order.OrderState.RESERVED) {
+                pendingAllocs.addAll(intakeQueue.getReservedAllocations(o.getOrderId()));
+                o.setState(Order.OrderState.PICKING);
+            }
+        }
+        PickerAssigner.AssignmentResult result = pickerAssigner.assignZoneBatchedLeastLoaded(
+                pickers, pendingAllocs, inbound.getWarehouseGrid()
+        );
+        for (Picker picker : pickers) {
+            if (!picker.getRemainingStops().isEmpty()) {
+                PickTourSolver.TourPlan plan = tourSolver.planPickerTour(
+                        inbound.getWarehouseGrid(),
+                        picker.getCurrentPos(),
+                        picker.getRemainingStops(),
+                        pathfinder,
+                        stats
+                );
+                picker.getRemainingStops().clear();
+                picker.getRemainingStops().addAll(plan.orderedStops());
+                activeTours.put(picker.getPickerId(), plan);
+            }
+        }
+        return result;
+    }
+
     @Override
     public List<Order> stepPickers(int currentTick, StatsCounter stats) {
         processPendingIntake();
-        // TODO [M2-2.1 / M2-3.1]: Assign reserved orders to pickers & advance 1 tile/tick along A*+2-Opt tours
+        assignAndPlanReservedPicks(stats);
+        // TODO [M2-3.1]: Advance pickers 1 tile/tick along activeTours & promote completed orders to readyOrders
         return Collections.emptyList();
     }
 
     @Override
     public void onAisleBlocked(GridPos cell, int currentTick, StatsCounter stats) {
-        // TODO [M2-4.2]: Replan only remaining unpicked stops from each picker's current tile
+        inbound.getWarehouseGrid().blockAisle(cell);
+        pathfinder.invalidateCache();
+        // TODO [M2-4.2]: Incrementally replan activeTours starting strictly from each picker's currentPos
     }
 
     @Override
@@ -74,26 +133,21 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
 
     @Override
     public List<Trip> buildTrips(List<Order> ready, List<Vehicle> availableCars, StatsCounter stats) {
-        List<Trip> trips = new ArrayList<>();
-        List<Order> remaining = new ArrayList<>(ready);
-        for (Vehicle car : availableCars) {
-            if (remaining.isEmpty()) break;
-            List<Order> chosen = tripBuilder.selectOrdersKnapsackDp(remaining, car.getWeightCap(), stats);
-            if (!chosen.isEmpty()) {
-                double val = chosen.stream().mapToDouble(Order::getPriorityValue).sum();
-                int wt = chosen.stream().mapToInt(Order::getTotalWeight).sum();
-                trips.add(new Trip("TRIP-" + (tripSeq++), car, chosen, 0, val, wt));
-                remaining.removeAll(chosen);
-                readyOrders.removeAll(chosen);
-            }
+        TripBuilder.TripBuildResult result = tripBuilder.buildFleetTrips(
+                ready, availableCars, cityGraph, useKnapsackDp, 0, stats
+        );
+        for (Trip t : result.trips()) {
+            readyOrders.removeAll(t.assignedOrders());
         }
-        return trips;
+        return result.trips();
     }
 
     @Override
     public LoadingReport loadCarLifo(Trip trip, Route orderedRoute, StatsCounter stats) {
         lifoLoader.loadReverseStopOrder(trip.vehicle(), orderedRoute.orderedOrders());
-        int rehandles = lifoLoader.simulateUnloadRehandles(trip.vehicle().getCargoStack(), orderedRoute.orderedOrders(), stats);
+        int rehandles = lifoLoader.simulateUnloadRehandles(
+                trip.vehicle().getCargoStack(), orderedRoute.orderedOrders(), stats
+        );
         return new LoadingReport(trip.tripId(), orderedRoute.orderedOrders().size(), rehandles);
     }
 
@@ -102,7 +156,11 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
         return Collections.unmodifiableList(pickers);
     }
 
-    public OrderIntakeQueue getIntakeQueue() {
-        return intakeQueue;
-    }
+    public OrderIntakeQueue getIntakeQueue() { return intakeQueue; }
+    public WarehousePathfinder getPathfinder() { return pathfinder; }
+    public SShapeBaseline getSShapeBaseline() { return sShapeBaseline; }
+    public PickerAssigner getPickerAssigner() { return pickerAssigner; }
+    public PickTourSolver getTourSolver() { return tourSolver; }
+    public TripBuilder getTripBuilder() { return tripBuilder; }
+    public Map<String, PickTourSolver.TourPlan> getActiveTours() { return Collections.unmodifiableMap(activeTours); }
 }
