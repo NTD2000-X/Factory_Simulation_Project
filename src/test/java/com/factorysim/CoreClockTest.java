@@ -6,21 +6,38 @@ import com.factorysim.core.model.GridPos;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoreClockTest {
     @Test
-    void eventQueueOrdersDeterministicallyByTickAndSequence() {
+    void eventQueueOrdersDeterministicallyByTickAndSequenceAcross1000Events() {
         EventQueue q = new EventQueue();
-        q.schedule(SimEvent.aisleBlocked(10, q.nextSequenceId(), new GridPos(3, 4)));
-        q.schedule(SimEvent.aisleBlocked(5, q.nextSequenceId(), new GridPos(1, 2)));
-        q.schedule(SimEvent.aisleBlocked(5, q.nextSequenceId(), new GridPos(2, 3)));
+        Random rng = new Random(42L);
 
-        List<SimEvent> t5 = q.pollAllAt(5);
-        assertEquals(2, t5.size());
-        assertEquals(new GridPos(1, 2), t5.get(0).gridPos());
-        assertEquals(new GridPos(2, 3), t5.get(1).gridPos());
-        assertEquals(1, q.size());
+        for (int i = 0; i < 1000; i++) {
+            int tick = rng.nextInt(50);
+            q.schedule(SimEvent.aisleBlocked(tick, q.nextSequenceId(), new GridPos(tick % 16, i % 24)));
+        }
+
+        int drained = 0;
+        int prevTick = -1;
+        long prevSeq = -1L;
+
+        for (int t = 0; t <= 50; t++) {
+            List<SimEvent> due = q.pollAllAt(t);
+            for (SimEvent ev : due) {
+                assertTrue(ev.tick() > prevTick || (ev.tick() == prevTick && ev.sequenceId() > prevSeq),
+                        "Events must be strictly ordered by (tick ASC, sequenceId ASC)");
+                prevTick = ev.tick();
+                prevSeq = ev.sequenceId();
+                drained++;
+            }
+        }
+
+        assertEquals(1000, drained);
+        assertEquals(0, q.size());
     }
 }

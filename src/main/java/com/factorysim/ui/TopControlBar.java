@@ -15,6 +15,15 @@ import java.awt.FlowLayout;
 
 /** Fixed 52px top simulation header bar. Owned by Member 1. */
 public class TopControlBar extends JPanel {
+    private final JComboBox<String> scenarioCombo = new JComboBox<>(new String[]{"demo_small"});
+    private final JSpinner seedSpinner = new JSpinner(new SpinnerNumberModel(42, 0, 999999, 1));
+    private final JRadioButton rbProposed = new JRadioButton("Proposed", true);
+    private final JRadioButton rbBaseline = new JRadioButton("Baseline");
+    private final JRadioButton rbCompare = new JRadioButton("Compare");
+    private final JButton playPauseBtn = new JButton("Play");
+    private final JButton stepBtn = new JButton("Step +1");
+    private final JButton resetBtn = new JButton("Reset");
+    private final JSlider speedSlider = new JSlider(1, 50, 10);
     private final JLabel tickLabel = new JLabel("TICK: 0000");
     private final JLabel validatorBadge = new JLabel("VALIDATOR: READY");
 
@@ -24,25 +33,25 @@ public class TopControlBar extends JPanel {
         setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ThemePalette.BORDER));
 
         add(new JLabel("Scenario:"));
-        add(new JComboBox<>(new String[]{"demo_small"}));
+        add(scenarioCombo);
         add(new JLabel("Seed:"));
-        add(new JSpinner(new SpinnerNumberModel(42, 0, 999999, 1)));
+        add(seedSpinner);
 
         ButtonGroup modeGroup = new ButtonGroup();
-        JRadioButton rbProp = new JRadioButton("Proposed", true);
-        JRadioButton rbBase = new JRadioButton("Baseline");
-        JRadioButton rbCmp  = new JRadioButton("Compare");
-        modeGroup.add(rbProp); modeGroup.add(rbBase); modeGroup.add(rbCmp);
-        add(rbProp); add(rbBase); add(rbCmp);
+        modeGroup.add(rbProposed);
+        modeGroup.add(rbBaseline);
+        modeGroup.add(rbCompare);
+        add(rbProposed);
+        add(rbBaseline);
+        add(rbCompare);
 
-        add(new JButton("Play"));
-        add(new JButton("Step +1"));
-        add(new JButton("Reset"));
+        add(playPauseBtn);
+        add(stepBtn);
+        add(resetBtn);
 
         add(new JLabel("Speed:"));
-        JSlider speed = new JSlider(1, 50, 10);
-        speed.setPreferredSize(new Dimension(100, 24));
-        add(speed);
+        speedSlider.setPreferredSize(new Dimension(100, 24));
+        add(speedSlider);
 
         add(tickLabel);
         add(validatorBadge);
@@ -51,4 +60,17 @@ public class TopControlBar extends JPanel {
     public void updateTick(int tick) {
         tickLabel.setText(String.format("TICK: %04d", tick));
     }
+
+    public void setValidatorStatus(String text) {
+        validatorBadge.setText(text);
+    }
+
+    public JButton getPlayPauseBtn() { return playPauseBtn; }
+    public JButton getStepBtn() { return stepBtn; }
+    public JButton getResetBtn() { return resetBtn; }
+    public JSlider getSpeedSlider() { return speedSlider; }
+    public JSpinner getSeedSpinner() { return seedSpinner; }
+    public JRadioButton getRbProposed() { return rbProposed; }
+    public JRadioButton getRbBaseline() { return rbBaseline; }
+    public JRadioButton getRbCompare() { return rbCompare; }
 }
