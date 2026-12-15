@@ -25,6 +25,7 @@ public class BenchmarkRunner {
                 writer.write("module,algorithm,input_size,seed,wall_time_ms,p50_ms,p95_ms,op_count,quality_metric,baseline_gap_pct,validator_pass");
                 // TODO [M1-4.2, M2-4.3, M3-4.2]: Invoke Part 1, Part 2, and Part 3 scaling benchmarks here.
             }
+            new com.factorysim.part3.Part3BenchmarkSuite().appendToCsv(csvFile, seed);
             System.out.println("[BenchmarkRunner] Wrote template CSV: " + csvFile.toAbsolutePath());
         } catch (IOException e) {
             throw new RuntimeException("Failed to write benchmark CSV", e);

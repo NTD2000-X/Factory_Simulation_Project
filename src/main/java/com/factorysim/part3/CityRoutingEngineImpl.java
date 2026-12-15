@@ -13,7 +13,6 @@ import com.factorysim.core.model.Vehicle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -22,8 +21,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * [M3-3.1 / M3-3.2] Main Part 3 engine wiring FIFO cost model, TD-A*, TD-Dijkstra,
- * Static Baseline, TD-TSP, DynamicReplanner, and tick-by-tick vehicle execution.
+ * [M3-3.1 / M3-3.2 / M3-4.1] Main Part 3 engine wiring FIFO cost model, TD-A*, TD-Dijkstra,
+ * Static Baseline, TD-TSP (2-Opt + Held-Karp), VersionedRouteCache, DynamicReplanner,
+ * and tick-by-tick vehicle execution.
  */
 public class CityRoutingEngineImpl implements CityRoutingEngine {
     public static final class ActiveDispatch {
@@ -76,6 +76,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     private final StaticDijkstraBaseline staticBaseline = new StaticDijkstraBaseline();
     private final TdTspSolver tspSolver = new TdTspSolver();
     private final DynamicReplanner replanner = new DynamicReplanner(tspSolver);
+    private final VersionedRouteCache routeCache = new VersionedRouteCache();
 
     private TdTspSolver.RoutingMode routingMode = TdTspSolver.RoutingMode.TD_ASTAR;
     private TdTspSolver.SequencerMode sequencerMode = TdTspSolver.SequencerMode.NN_TWO_OPT;
@@ -85,7 +86,6 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     private final List<Order> deliveredOrders = new ArrayList<>();
     private final Set<Integer> lastExploredNodes = new HashSet<>();
 
-    private int cumulativeTramWaitAvoided = 0;
     private int cumulativeStaticTime = 0;
     private int cumulativeProposedTime = 0;
 
@@ -110,15 +110,35 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         return sequencerMode;
     }
 
+    public VersionedRouteCache getRouteCache() {
+        return routeCache;
+    }
+
+    private RouteLeg solveLegCached(int fromNode, int toNode, int departTick,
+                                    StatsCounter stats, Set<Integer> exploredOut) {
+        int version = graph.getGraphEventVersion();
+        RouteLeg cached = routeCache.getIfValid(fromNode, toNode, departTick, routingMode, version);
+        if (cached != null) {
+            if (stats != null) stats.cacheHits++;
+            if (exploredOut != null) exploredOut.addAll(cached.nodePath());
+            return cached;
+        }
+        if (stats != null) stats.cacheMisses++;
+
+        RouteLeg leg = switch (routingMode) {
+            case TD_ASTAR -> aStar.solve(graph, costModel, fromNode, toNode, departTick, stats, exploredOut);
+            case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, fromNode, toNode, departTick, stats);
+            case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, fromNode, toNode, departTick, stats);
+        };
+        routeCache.put(fromNode, toNode, departTick, routingMode, version, leg);
+        return leg;
+    }
+
     @Override
     public RouteLeg planRoute(int fromNode, int toNode, int departTick, StatsCounter stats) {
         long t0 = System.nanoTime();
         lastExploredNodes.clear();
-        RouteLeg leg = switch (routingMode) {
-            case TD_ASTAR -> aStar.solve(graph, costModel, fromNode, toNode, departTick, stats, lastExploredNodes);
-            case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, fromNode, toNode, departTick, stats);
-            case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, fromNode, toNode, departTick, stats);
-        };
+        RouteLeg leg = solveLegCached(fromNode, toNode, departTick, stats, lastExploredNodes);
         if (stats != null) {
             stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
         }
@@ -160,11 +180,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         for (int stop : stopNodes) {
             Set<Integer> legExplored = new HashSet<>();
             long t0 = System.nanoTime();
-            RouteLeg leg = switch (routingMode) {
-                case TD_ASTAR -> aStar.solve(graph, costModel, curNode, stop, curTick, stats, legExplored);
-                case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, curNode, stop, curTick, stats);
-                case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, curNode, stop, curTick, stats);
-            };
+            RouteLeg leg = solveLegCached(curNode, stop, curTick, stats, legExplored);
             if (stats != null) {
                 stats.recordLatencyMs((System.nanoTime() - t0) / 1_000_000.0);
             }
@@ -182,11 +198,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         // Return to depot leg
         if (curTick < Integer.MAX_VALUE && curNode != depot) {
             Set<Integer> retExplored = new HashSet<>();
-            RouteLeg retLeg = switch (routingMode) {
-                case TD_ASTAR -> aStar.solve(graph, costModel, curNode, depot, curTick, stats, retExplored);
-                case TD_DIJKSTRA -> tdDijkstra.solve(graph, costModel, curNode, depot, curTick, stats);
-                case STATIC_BASELINE -> staticBaseline.planStaticRoute(graph, curNode, depot, curTick, stats);
-            };
+            RouteLeg retLeg = solveLegCached(curNode, depot, curTick, stats, retExplored);
             lastExploredNodes.addAll(retExplored);
             legs.add(retLeg);
             if (retLeg.arriveTick() < Integer.MAX_VALUE) {
@@ -247,7 +259,6 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         v.setEtaNextNode(currentTick);
         v.setState(Vehicle.VehicleState.EN_ROUTE);
 
-        // If caller hasn't loaded cargoStack yet (e.g., standalone Tab 3), load reverse route order automatically
         if (v.getCargoStack().isEmpty() && route.orderedOrders() != null) {
             List<Order> seq = route.orderedOrders();
             for (int i = seq.size() - 1; i >= 0; i--) {
@@ -261,7 +272,6 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         dispatch.traversedNodes.add(depot);
         activeDispatches.put(v.getCarId(), dispatch);
 
-        // Immediately start first edge traversal at currentTick
         advanceVehicleNodeProgress(dispatch, currentTick);
     }
 
@@ -327,13 +337,12 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     @Override
     public List<Vehicle> stepVehicles(int currentTick) {
         List<Vehicle> returnedToDepot = new ArrayList<>();
-        Iterator<Map.Entry<String, ActiveDispatch>> it = activeDispatches.entrySet().iterator();
+        Iterator> it = activeDispatches.entrySet().iterator();
         while (it.hasNext()) {
             ActiveDispatch dispatch = it.next().getValue();
             Vehicle v = dispatch.getTrip().vehicle();
             dispatch.totalSimulatedTicks++;
 
-            // Check if vehicle arrived at nextNode on this tick
             if (v.getCurrentNode() != v.getNextNode() && currentTick >= v.getEtaNextNode()) {
                 v.setCurrentNode(v.getNextNode());
                 if (dispatch.traversedNodes.isEmpty()
@@ -343,12 +352,10 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
                 dispatch.pathCursor++;
             }
 
-            // Process deliveries and initiate next edge traversal while at an intersection
             if (v.getCurrentNode() == v.getNextNode()) {
                 deliverOrdersAtCurrentNode(v, currentTick);
                 advanceVehicleNodeProgress(dispatch, currentTick);
 
-                // Check completion back at depot
                 if (v.getCargoStack().isEmpty()
                         && v.getCurrentNode() == graph.getDepotNodeId()
                         && v.getCurrentNode() == v.getNextNode()) {

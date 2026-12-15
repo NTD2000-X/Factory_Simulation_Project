@@ -79,7 +79,8 @@ public class CityTabPanel extends JPanel {
         JComboBox<String> seqCombo = new JComboBox<>(new String[]{
                 "Stops: TD-NN + 2-Opt",
                 "Stops: TD Nearest-First",
-                "Stops: Input Order"
+                "Stops: Input Order",
+                "Stops: Held-Karp Exact (k<=12)"
         });
         seqCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
         seqCombo.setMaximumSize(new Dimension(270, 28));
@@ -88,7 +89,8 @@ public class CityTabPanel extends JPanel {
             int idx = seqCombo.getSelectedIndex();
             if (idx == 0) engine.setSequencerMode(TdTspSolver.SequencerMode.NN_TWO_OPT);
             else if (idx == 1) engine.setSequencerMode(TdTspSolver.SequencerMode.NEAREST_FIRST);
-            else engine.setSequencerMode(TdTspSolver.SequencerMode.INPUT_ORDER);
+            else if (idx == 2) engine.setSequencerMode(TdTspSolver.SequencerMode.INPUT_ORDER);
+            else engine.setSequencerMode(TdTspSolver.SequencerMode.HELD_KARP_EXACT);
             eventLog.appendLine("Switched sequencer -> " + seqCombo.getSelectedItem());
         });
 
