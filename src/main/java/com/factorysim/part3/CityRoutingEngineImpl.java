@@ -337,9 +337,9 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     @Override
     public List<Vehicle> stepVehicles(int currentTick) {
         List<Vehicle> returnedToDepot = new ArrayList<>();
-        Iterator> it = activeDispatches.entrySet().iterator();
-        while (it.hasNext()) {
-            ActiveDispatch dispatch = it.next().getValue();
+        List<String> toRemoveCarIds = new ArrayList<>();
+
+        for (ActiveDispatch dispatch : activeDispatches.values()) {
             Vehicle v = dispatch.getTrip().vehicle();
             dispatch.totalSimulatedTicks++;
 
@@ -367,7 +367,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
                         cumulativeStaticTime += staticEst;
                     }
                     returnedToDepot.add(v);
-                    it.remove();
+                    toRemoveCarIds.add(v.getCarId());
                 }
             }
         }
