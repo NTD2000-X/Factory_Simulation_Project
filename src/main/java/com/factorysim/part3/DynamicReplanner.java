@@ -44,6 +44,20 @@ public class DynamicReplanner {
                                      TdTspSolver.RoutingMode routingMode,
                                      TdTspSolver.SequencerMode sequencerMode,
                                      StatsCounter stats) {
+        return replanActiveVehicle(graph, costModel, trip, currentRoute, remainingOrders,
+                currentTick, currentTick, routingMode, sequencerMode, stats);
+    }
+
+    public Route replanActiveVehicle(CityGraph graph,
+                                     FifoCostModel costModel,
+                                     Trip trip,
+                                     Route currentRoute,
+                                     List<Order> remainingOrders,
+                                     int currentTick,
+                                     int edgeDepartTick,
+                                     TdTspSolver.RoutingMode routingMode,
+                                     TdTspSolver.SequencerMode sequencerMode,
+                                     StatsCounter stats) {
         Vehicle v = trip.vehicle();
         boolean midEdge = v.getCurrentNode() != v.getNextNode() && v.getEtaNextNode() > currentTick;
 
@@ -58,7 +72,7 @@ public class DynamicReplanner {
                     v.getCurrentNode(),
                     v.getNextNode(),
                     List.of(v.getCurrentNode(), v.getNextNode()),
-                    currentTick,
+                    edgeDepartTick,
                     v.getEtaNextNode(),
                     0
             ));

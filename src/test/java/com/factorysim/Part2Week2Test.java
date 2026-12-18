@@ -131,7 +131,7 @@ class Part2Week2Test {
             assertEquals(k, plan.orderedStops().size());
             assertFalse(plan.fullTilePath().isEmpty());
             assertTrue(plan.twoOptSteps() <= plan.nearestNeighborSteps(),
-                    () -> "Trial " + trial + ": 2-Opt (" + plan.twoOptSteps() + ") > NN (" + plan.nearestNeighborSteps() + ")");
+                    "Trial " + trial + ": 2-Opt (" + plan.twoOptSteps() + ") > NN (" + plan.nearestNeighborSteps() + ")");
             if (plan.twoOptSteps() < plan.nearestNeighborSteps()) {
                 strictTwoOptImprovements++;
             }
@@ -142,7 +142,7 @@ class Part2Week2Test {
 
         assertTrue(strictTwoOptImprovements > 0, "Expected 2-Opt to strictly improve over NN on at least one batch");
         assertTrue(totalTwoOpt < totalSShape,
-                () -> "Expected A*+2-Opt (" + totalTwoOpt + ") < S-Shape (" + totalSShape + ")");
+                "Expected A*+2-Opt (" + totalTwoOpt + ") < S-Shape (" + totalSShape + ")");
     }
 
     @Test
@@ -195,7 +195,7 @@ class Part2Week2Test {
         }
 
         assertTrue(proposedTotalWalk < rrTotalWalk,
-                () -> "Expected Zone Batching (" + proposedTotalWalk + ") < Round-Robin (" + rrTotalWalk + ")");
+                "Expected Zone Batching (" + proposedTotalWalk + ") < Round-Robin (" + rrTotalWalk + ")");
 
         List<Picker> tinyFleet = List.of(new Picker("P1", grid.getDockPos(), 3));
         PickerAssigner.AssignmentResult overflowRes = assigner.assignZoneBatchedLeastLoaded(tinyFleet, picks, grid);
@@ -241,7 +241,7 @@ class Part2Week2Test {
             double dpVal = dpChosen.stream().mapToDouble(Order::getPriorityValue).sum();
             double greedyVal = greedyChosen.stream().mapToDouble(Order::getPriorityValue).sum();
             assertTrue(dpVal + 1e-9 >= greedyVal,
-                    () -> "Seed " + seed + ": DP (" + dpVal + ") < Greedy (" + greedyVal + ")");
+                    "Seed " + seed + ": DP (" + dpVal + ") < Greedy (" + greedyVal + ")");
             if (dpVal > greedyVal + 1e-9) {
                 strictWins++;
             }

@@ -13,10 +13,11 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * [M2-2.3] Trip Building:
- *  1. Angular Sweep geographic clustering (sort customer coordinates by polar angle around depot)
- *  2. 0/1 Knapsack Dynamic Programming O(n * C) maximizing priority value within car weightCap
- *  3. Greedy value-per-weight baseline for direct experimental comparison
+ * [M2-2.3 / M2-4.2] Trip Building:
+ *  1. Angular Sweep geographic clustering (polar angle sort around depot)
+ *  2. 1D 0/1 Knapsack DP O(n * W) maximizing priority value within car weightCap
+ *  3. [M2-4.2 Extension] 2D Dual-Capacity Knapsack DP O(n * W * V) respecting BOTH weightCap and volumeCap
+ *  4. Greedy baselines (1D & 2D) for experimental comparison
  */
 public class TripBuilder {
     public record TripBuildResult(
@@ -29,7 +30,7 @@ public class TripBuilder {
     private int nextTripSeq = 1;
 
     /**
-     * Exact 0/1 Knapsack Dynamic Programming in O(n * C) time and O(n * C) space.
+     * Exact 1D 0/1 Knapsack Dynamic Programming in O(n * C) time and O(n * C) space.
      * Guaranteed to achieve priority value >= Greedy value/weight on 100% of inputs.
      */
     public List<Order> selectOrdersKnapsackDp(List<Order> candidates, int carCapacity, StatsCounter stats) {
@@ -66,6 +67,56 @@ public class TripBuilder {
         return selected;
     }
 
+    /**
+     * [M2-4.2] Exact 2D Dual-Capacity 0/1 Knapsack DP in O(n * W * V) time:
+     * Maximizes total priorityValue subject to sum(totalWeight) <= weightCap AND sum(totalVolume) <= volumeCap.
+     */
+    public List<Order> selectOrdersDualCapacityKnapsackDp(List<Order> candidates,
+                                                          int weightCap, int volumeCap,
+                                                          StatsCounter stats) {
+        if (candidates == null || candidates.isEmpty() || weightCap <= 0 || volumeCap <= 0) {
+            return Collections.emptyList();
+        }
+
+        int n = candidates.size();
+        double[][] dp = new double[weightCap + 1][volumeCap + 1];
+        boolean[][][] take = new boolean[n][weightCap + 1][volumeCap + 1];
+
+        for (int i = 0; i < n; i++) {
+            Order o = candidates.get(i);
+            int wt = o.getTotalWeight();
+            int vol = o.getTotalVolume();
+            double val = o.getPriorityValue();
+            if (wt <= 0 || vol <= 0 || wt > weightCap || vol > volumeCap) {
+                continue;
+            }
+            for (int cw = weightCap; cw >= wt; cw--) {
+                for (int cv = volumeCap; cv >= vol; cv--) {
+                    if (stats != null) stats.dpStates++;
+                    double cand = dp[cw - wt][cv - vol] + val;
+                    if (cand > dp[cw][cv] + 1e-9) {
+                        dp[cw][cv] = cand;
+                        take[i][cw][cv] = true;
+                    }
+                }
+            }
+        }
+
+        List<Order> selected = new ArrayList<>();
+        int cw = weightCap;
+        int cv = volumeCap;
+        for (int i = n - 1; i >= 0; i--) {
+            if (take[i][cw][cv]) {
+                Order o = candidates.get(i);
+                selected.add(o);
+                cw -= o.getTotalWeight();
+                cv -= o.getTotalVolume();
+            }
+        }
+        Collections.reverse(selected);
+        return selected;
+    }
+
     /** Greedy baseline sorting orders by descending (priorityValue / totalWeight). */
     public List<Order> selectOrdersGreedyBaseline(List<Order> candidates, int carCapacity) {
         if (candidates == null || candidates.isEmpty() || carCapacity <= 0) {
@@ -84,6 +135,35 @@ public class TripBuilder {
             if (w > 0 && used + w <= carCapacity) {
                 selected.add(o);
                 used += w;
+            }
+        }
+        return selected;
+    }
+
+    /** Dual-capacity Greedy baseline sorting by descending priorityValue / (weight/W + volume/V). */
+    public List<Order> selectOrdersDualCapacityGreedyBaseline(List<Order> candidates, int weightCap, int volumeCap) {
+        if (candidates == null || candidates.isEmpty() || weightCap <= 0 || volumeCap <= 0) {
+            return Collections.emptyList();
+        }
+        List<Order> sorted = new ArrayList<>(candidates);
+        sorted.sort(Comparator
+                .comparingDouble((Order o) -> {
+                    double normCost = ((double) o.getTotalWeight() / weightCap) + ((double) o.getTotalVolume() / volumeCap);
+                    return o.getPriorityValue() / Math.max(1e-6, normCost);
+                })
+                .reversed()
+                .thenComparing(Order::getOrderId));
+
+        List<Order> selected = new ArrayList<>();
+        int usedW = 0;
+        int usedV = 0;
+        for (Order o : sorted) {
+            int w = o.getTotalWeight();
+            int v = o.getTotalVolume();
+            if (w > 0 && v > 0 && usedW + w <= weightCap && usedV + v <= volumeCap) {
+                selected.add(o);
+                usedW += w;
+                usedV += v;
             }
         }
         return selected;
@@ -126,10 +206,7 @@ public class TripBuilder {
         return sorted;
     }
 
-    /**
-     * Partitions ready orders into up to vehicleCount geographically compact angular
-     * wedges around the depot using an Angular Sweep.
-     */
+    /** Partitions ready orders into up to vehicleCount compact angular wedges around the depot. */
     public List<List<Order>> clusterByAngularSweep(List<Order> orders, CityGraph cityGraph, int vehicleCount) {
         if (orders == null || orders.isEmpty() || vehicleCount <= 0) {
             return Collections.emptyList();
@@ -166,15 +243,24 @@ public class TripBuilder {
         return sectors;
     }
 
-    /**
-     * Builds fleet trips across multiple vehicles:
-     *   1. Clusters ready orders into angular wedges via Angular Sweep (if cityGraph provided)
-     *   2. Selects optimal value subset per vehicle via 0/1 Knapsack DP (or Greedy baseline)
-     *   3. Rolls any unplaced orders forward to spare fleet capacity, explicitly reporting deferred orders
-     */
+    /** Builds fleet trips using 1D weight-capacity Knapsack DP (or Greedy baseline). */
     public TripBuildResult buildFleetTrips(List<Order> readyOrders, List<Vehicle> availableCars,
                                            CityGraph cityGraph, boolean useKnapsackDp,
                                            int dispatchTick, StatsCounter stats) {
+        return buildFleetTripsInternal(readyOrders, availableCars, cityGraph, useKnapsackDp, false, dispatchTick, stats);
+    }
+
+    /** [M2-4.2] Builds fleet trips enforcing BOTH weightCap and volumeCap via 2D Knapsack DP (or 2D Greedy). */
+    public TripBuildResult buildFleetTripsDualCapacity(List<Order> readyOrders, List<Vehicle> availableCars,
+                                                       CityGraph cityGraph, boolean useKnapsackDp,
+                                                       int dispatchTick, StatsCounter stats) {
+        return buildFleetTripsInternal(readyOrders, availableCars, cityGraph, useKnapsackDp, true, dispatchTick, stats);
+    }
+
+    private TripBuildResult buildFleetTripsInternal(List<Order> readyOrders, List<Vehicle> availableCars,
+                                                    CityGraph cityGraph, boolean useKnapsackDp,
+                                                    boolean enforceDualVolumeCap,
+                                                    int dispatchTick, StatsCounter stats) {
         if (readyOrders == null || readyOrders.isEmpty() || availableCars == null || availableCars.isEmpty()) {
             return new TripBuildResult(List.of(), readyOrders == null ? List.of() : List.copyOf(readyOrders), 0.0, 0);
         }
@@ -202,9 +288,16 @@ public class TripBuilder {
             }
             if (pool.isEmpty()) continue;
 
-            List<Order> chosen = useKnapsackDp
-                    ? selectOrdersKnapsackDp(pool, car.getWeightCap(), stats)
-                    : selectOrdersGreedyBaseline(pool, car.getWeightCap());
+            List<Order> chosen;
+            if (enforceDualVolumeCap) {
+                chosen = useKnapsackDp
+                        ? selectOrdersDualCapacityKnapsackDp(pool, car.getWeightCap(), car.getVolumeCap(), stats)
+                        : selectOrdersDualCapacityGreedyBaseline(pool, car.getWeightCap(), car.getVolumeCap());
+            } else {
+                chosen = useKnapsackDp
+                        ? selectOrdersKnapsackDp(pool, car.getWeightCap(), stats)
+                        : selectOrdersGreedyBaseline(pool, car.getWeightCap());
+            }
 
             if (!chosen.isEmpty()) {
                 double val = chosen.stream().mapToDouble(Order::getPriorityValue).sum();

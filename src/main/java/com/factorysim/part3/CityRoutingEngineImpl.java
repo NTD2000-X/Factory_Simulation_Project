@@ -33,6 +33,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         private final List<Integer> traversedNodes = new ArrayList<>();
         private final List<Route> previousRoutes = new ArrayList<>();
         private int pathCursor = 0;
+        private int edgeDepartTick = 0;
         private int totalSimulatedTicks = 0;
         private int totalTramWaitSuffered = 0;
 
@@ -305,7 +306,9 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
                 continue;
             }
             int eid = (event != null) ? event.edgeId() : -1;
-            String tid = (event != null) ? event.tramLineId() : null;
+            String tid = (event != null && event.type() == TrafficEvent.TrafficEventType.TRAM_SHIFT)
+                    ? ((event.tramLineId() == null || event.tramLineId().isBlank()) ? "*" : event.tramLineId())
+                    : (event != null ? event.tramLineId() : null);
             if (!replanner.routeAffectedBy(graph, dispatch.getRoute(), eid, tid)) {
                 continue;
             }
@@ -313,7 +316,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             List<Order> undelivered = new ArrayList<>(v.getCargoStack());
             Route replanned = replanner.replanActiveVehicle(
                     graph, costModel, dispatch.getTrip(), dispatch.getRoute(),
-                    undelivered, currentTick, routingMode, sequencerMode, stats
+                    undelivered, currentTick, dispatch.edgeDepartTick, routingMode, sequencerMode, stats
             );
             dispatch.setRoute(replanned);
 
@@ -370,6 +373,9 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
                 }
             }
         }
+        for (String carId : toRemoveCarIds) {
+            activeDispatches.remove(carId);
+        }
         return returnedToDepot;
     }
 
@@ -412,6 +418,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         int wait = Math.max(0, arrTick - (currentTick + travelOnly));
         dispatch.totalTramWaitSuffered += wait;
 
+        dispatch.edgeDepartTick = currentTick;
         v.setCurrentNode(u);
         v.setNextNode(next);
         v.setEtaNextNode(arrTick);

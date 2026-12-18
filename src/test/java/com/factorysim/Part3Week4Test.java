@@ -78,7 +78,7 @@ class Part3Week4Test {
     @Test
     void benchmarkSuiteProducesValidRows() {
         Part3BenchmarkSuite suite = new Part3BenchmarkSuite();
-        List<Part3BenchmarkSuite.BenchmarkRow> rows = suite.runAll(42L);
+        List<Part3BenchmarkSuite.BenchmarkRow> rows = suite.runAll(42L, true);
         assertFalse(rows.isEmpty());
         for (Part3BenchmarkSuite.BenchmarkRow r : rows) {
             assertTrue(r.validatorPass(), "Validator failed for row: " + r.toCsvLine());

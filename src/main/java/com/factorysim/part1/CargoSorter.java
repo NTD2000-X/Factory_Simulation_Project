@@ -129,16 +129,19 @@ public class CargoSorter {
             shift += 8;
         }
 
+        final int _ef_maxSize_1 = maxSize;
         // Pass 2: size DESC -> map key to (maxSize - c.size())
-        arr = countingPass(arr, out, minSize, maxSize, c -> maxSize - c.size());
+        arr = countingPass(arr, out, minSize, maxSize, c -> _ef_maxSize_1 - c.size());
         if (arr == out) out = new Crate[n];
 
+        final int _ef_maxPop_2 = maxPop;
         // Pass 3: popularityClass DESC -> map key to (maxPop - c.popularityClass())
-        arr = countingPass(arr, out, minPop, maxPop, c -> maxPop - c.popularityClass());
+        arr = countingPass(arr, out, minPop, maxPop, c -> _ef_maxPop_2 - c.popularityClass());
         if (arr == out) out = new Crate[n];
 
+        final int _ef_minZone_3 = minZone;
         // Pass 4: zoneId ASC -> map key to (c.zoneId() - minZone)
-        arr = countingPass(arr, out, minZone, maxZone, c -> c.zoneId() - minZone);
+        arr = countingPass(arr, out, minZone, maxZone, c -> c.zoneId() - _ef_minZone_3);
 
         List<Crate> result = new ArrayList<>(n);
         for (Crate c : arr) {

@@ -58,18 +58,24 @@ public class Part3BenchmarkSuite {
     }
 
     public List<BenchmarkRow> runAll(long seed) {
+        return runAll(seed, false);
+    }
+
+    public List<BenchmarkRow> runAll(long seed, boolean fastSmokeMode) {
         List<BenchmarkRow> rows = new ArrayList<>();
+        int[] graphSizes = fastSmokeMode ? new int[]{200, 1000} : GRAPH_SIZES;
+        int[] tspSizes = fastSmokeMode ? new int[]{4, 6} : TSP_STOP_COUNTS;
         Part3Validator validator = new Part3Validator();
 
         // 1. Point-to-point scaling across V = 200 .. 20,000
-        for (int vTarget : GRAPH_SIZES) {
+        for (int vTarget : graphSizes) {
             Random rng = new Random(seed + vTarget);
             CityGraph graph = generateSyntheticCity(vTarget, rng);
             int actualV = graph.getNodes().size();
             FifoCostModel costModel = new FifoCostModel(new TramSchedule(graph.getTramLines()));
             injectSyntheticIncidents(graph, costModel, rng);
 
-            int queryPairs = (actualV >= 20000) ? 15 : 30;
+            int queryPairs = fastSmokeMode ? 10 : ((actualV >= 20000) ? 15 : 30);
             List<int[]> queries = new ArrayList<>(queryPairs);
             for (int q = 0; q < queryPairs; q++) {
                 int from = rng.nextInt(actualV);
@@ -154,12 +160,12 @@ public class Part3BenchmarkSuite {
 
         // 2. Multi-stop TD-TSP Optimality Gap (TD-NN + 2-Opt vs Held-Karp Exact DP) on V = 1000
         Random tspRng = new Random(seed + 9999L);
-        CityGraph tspGraph = generateSyntheticCity(1000, tspRng);
+        CityGraph tspGraph = generateSyntheticCity(fastSmokeMode ? 200 : 1000, tspRng);
         FifoCostModel tspCost = new FifoCostModel(new TramSchedule(tspGraph.getTramLines()));
         injectSyntheticIncidents(tspGraph, tspCost, tspRng);
         TdTspSolver tspSolver = new TdTspSolver();
 
-        for (int k : TSP_STOP_COUNTS) {
+        for (int k : tspSizes) {
             List<Order> orders = new ArrayList<>(k);
             for (int i = 0; i < k; i++) {
                 int dest = 1 + tspRng.nextInt(tspGraph.getNodes().size() - 1);
@@ -199,7 +205,7 @@ public class Part3BenchmarkSuite {
 
         // 3. Dynamic Mid-Trip Replan Benchmark on V = 5000
         Random dynRng = new Random(seed + 5000L);
-        CityGraph dynGraph = generateSyntheticCity(5000, dynRng);
+        CityGraph dynGraph = generateSyntheticCity(fastSmokeMode ? 400 : 5000, dynRng);
         CityRoutingEngineImpl engine = new CityRoutingEngineImpl(dynGraph);
         List<Order> dynOrders = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
