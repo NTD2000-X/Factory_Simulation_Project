@@ -3,7 +3,6 @@ package com.factorysim.ui.tab3;
 import com.factorysim.core.io.ScenarioLoader;
 import com.factorysim.core.metrics.StatsCounter;
 import com.factorysim.core.metrics.ValidationReport;
-import com.factorysim.core.model.CityEdge;
 import com.factorysim.core.model.Route;
 import com.factorysim.core.model.TrafficEvent;
 import com.factorysim.core.model.Trip;
@@ -20,31 +19,39 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.List;
 
-/** [M3-3.3] 3-panel mini-city routing, traffic jam, and tram avoidance workspace. */
+/**
+ * [M3-Week5] Complete Tab 3 workspace:
+ * Mini-City Routing with live traffic jams, road closures, tram phase shifts,
+ * algorithm/sequencer comparison, and real-time Part3Validator evidence.
+ */
 public class CityTabPanel extends JPanel {
     private final CityMapCanvas mapCanvas = new CityMapCanvas();
     private final EventLogPanel eventLog = new EventLogPanel();
 
-    private final KpiCardPanel travelTimeCard = new KpiCardPanel("Fleet Travel Time (TD vs Static)", "--");
-    private final KpiCardPanel nodesExpandedCard = new KpiCardPanel("Nodes Expanded (TD-A* vs Dijk)", "--");
-    private final KpiCardPanel latencyCard = new KpiCardPanel("p95 Query / Replan Latency", "-- ms");
+    private final KpiCardPanel travelTimeCard = new KpiCardPanel("Proposed vs. Static Time", "--");
+    private final KpiCardPanel nodesExpandedCard = new KpiCardPanel("Nodes Expanded (Last Plan)", "--");
+    private final KpiCardPanel cacheStatsCard = new KpiCardPanel("Route Cache (Hits / Misses)", "0 / 0");
+    private final KpiCardPanel deliveredCard = new KpiCardPanel("Delivered Orders", "0");
+    private final KpiCardPanel replanCard = new KpiCardPanel("Last Replan Latency", "--");
     private final ValidatorBadgePanel validatorBadge = new ValidatorBadgePanel();
 
     private final Part3Validator validator = new Part3Validator();
     private final StatsCounter stats = new StatsCounter();
 
+    private CityGraph cityGraph;
     private CityRoutingEngineImpl engine;
     private int standaloneTick = 0;
     private int incidentSeq = 1;
+    private Timer playTimer;
 
     public CityTabPanel() {
         setLayout(new BorderLayout(8, 8));
@@ -56,256 +63,189 @@ public class CityTabPanel extends JPanel {
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
 
-        JButton loadSampleBtn = new JButton("Load Standalone Sample");
-        loadSampleBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        loadSampleBtn.addActionListener(e -> loadStandaloneDemo());
+        JButton loadBtn = makeBtn("Load demo_small City");
+        loadBtn.addActionListener(e -> loadStandaloneDemo());
 
-        JComboBox<String> routerCombo = new JComboBox<>(new String[]{
-                "Router: TD-A* (Proposed)",
-                "Router: TD-Dijkstra",
-                "Router: Static Baseline"
-        });
-        routerCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
-        routerCombo.setMaximumSize(new Dimension(270, 28));
-        routerCombo.addActionListener(e -> {
-            if (engine == null) return;
-            int idx = routerCombo.getSelectedIndex();
-            if (idx == 0) engine.setRoutingMode(TdTspSolver.RoutingMode.TD_ASTAR);
-            else if (idx == 1) engine.setRoutingMode(TdTspSolver.RoutingMode.TD_DIJKSTRA);
-            else engine.setRoutingMode(TdTspSolver.RoutingMode.STATIC_BASELINE);
-            eventLog.appendLine("Switched router -> " + routerCombo.getSelectedItem());
+        JComboBox<TdTspSolver.RoutingMode> routingCombo = new JComboBox<>(TdTspSolver.RoutingMode.values());
+        routingCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        routingCombo.setMaximumSize(new Dimension(270, 28));
+        routingCombo.addActionListener(e -> {
+            if (engine != null) {
+                engine.setRoutingMode((TdTspSolver.RoutingMode) routingCombo.getSelectedItem());
+                eventLog.appendLine("Routing mode -> " + routingCombo.getSelectedItem());
+            }
         });
 
-        JComboBox<String> seqCombo = new JComboBox<>(new String[]{
-                "Stops: TD-NN + 2-Opt",
-                "Stops: TD Nearest-First",
-                "Stops: Input Order",
-                "Stops: Held-Karp Exact (k<=12)"
-        });
+        JComboBox<TdTspSolver.SequencerMode> seqCombo = new JComboBox<>(TdTspSolver.SequencerMode.values());
         seqCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
         seqCombo.setMaximumSize(new Dimension(270, 28));
         seqCombo.addActionListener(e -> {
-            if (engine == null) return;
-            int idx = seqCombo.getSelectedIndex();
-            if (idx == 0) engine.setSequencerMode(TdTspSolver.SequencerMode.NN_TWO_OPT);
-            else if (idx == 1) engine.setSequencerMode(TdTspSolver.SequencerMode.NEAREST_FIRST);
-            else if (idx == 2) engine.setSequencerMode(TdTspSolver.SequencerMode.INPUT_ORDER);
-            else engine.setSequencerMode(TdTspSolver.SequencerMode.HELD_KARP_EXACT);
-            eventLog.appendLine("Switched sequencer -> " + seqCombo.getSelectedItem());
+            if (engine != null) {
+                engine.setSequencerMode((TdTspSolver.SequencerMode) seqCombo.getSelectedItem());
+                eventLog.appendLine("Sequencer mode -> " + seqCombo.getSelectedItem());
+            }
         });
 
-        JCheckBox frontierCheck = new JCheckBox("Show Explored A* Frontier", false);
-        frontierCheck.setAlignmentX(Component.LEFT_ALIGNMENT);
-        frontierCheck.addActionListener(e -> mapCanvas.setShowExploredFrontier(frontierCheck.isSelected()));
+        JButton playBtn = makeBtn("Play / Pause City Sim");
+        playBtn.addActionListener(e -> togglePlay());
 
-        JButton stepBtn = new JButton("Step +1 Tick (Standalone)");
-        stepBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        stepBtn.addActionListener(e -> stepStandalone(1));
+        JButton step1Btn = makeBtn("Step +1 Tick");
+        step1Btn.addActionListener(e -> advanceTicks(1));
 
-        JButton runBurstBtn = new JButton("Advance +15 Ticks");
-        runBurstBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        runBurstBtn.addActionListener(e -> stepStandalone(15));
+        JButton step10Btn = makeBtn("Advance +10 Ticks");
+        step10Btn.addActionListener(e -> advanceTicks(10));
 
-        JButton jamModeBtn = new JButton("Mode: Click Road to Add Jam");
-        jamModeBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        jamModeBtn.addActionListener(e -> {
-            mapCanvas.setClickMode(CityMapCanvas.ClickMode.ADD_JAM);
-            mapCanvas.repaint();
-            eventLog.appendLine("Click any road on map to inject 3.0x Traffic Jam");
-        });
+        JButton jamBtn = makeBtn("Inject Traffic Jam (3.0x)");
+        jamBtn.addActionListener(e -> injectIncident(TrafficEvent.TrafficEventType.JAM));
 
-        JButton closeModeBtn = new JButton("Mode: Click Road to Close/Reopen");
-        closeModeBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        closeModeBtn.addActionListener(e -> {
-            mapCanvas.setClickMode(CityMapCanvas.ClickMode.TOGGLE_CLOSURE);
-            mapCanvas.repaint();
-            eventLog.appendLine("Click any road on map to toggle Road Closure");
-        });
+        JButton closeBtn = makeBtn("Inject Road Closure");
+        closeBtn.addActionListener(e -> injectIncident(TrafficEvent.TrafficEventType.CLOSURE));
 
-        JButton shiftTramBtn = new JButton("Shift Tram Timetable (+4 ticks)");
-        shiftTramBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        shiftTramBtn.addActionListener(e -> {
-            if (engine == null) return;
-            TrafficEvent ev = new TrafficEvent(
-                    "TRAM-SHIFT-" + (incidentSeq++),
-                    TrafficEvent.TrafficEventType.TRAM_SHIFT,
-                    -1, "", 4.0, standaloneTick, standaloneTick + 200
-            );
-            var report = engine.applyEvent(ev, standaloneTick, stats);
-            eventLog.appendLine(String.format("t=%03d TRAM_SHIFT (+4) | replanned=%d vans (%.2f ms)",
-                    standaloneTick, report.affectedVehicles(), report.replanLatencyMs()));
-            refreshEvidence();
-            mapCanvas.repaint();
-        });
+        JButton tramShiftBtn = makeBtn("Shift Tram Timetable (+4)");
+        tramShiftBtn.addActionListener(e -> injectIncident(TrafficEvent.TrafficEventType.TRAM_SHIFT));
 
-        JButton resetViewBtn = new JButton("Reset Map Zoom / Pan");
-        resetViewBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
-        resetViewBtn.addActionListener(e -> mapCanvas.resetView());
-
-        controls.add(loadSampleBtn);
-        controls.add(Box.createVerticalStrut(6));
-        controls.add(new JLabel("Algorithm Selection:"));
-        controls.add(routerCombo);
-        controls.add(Box.createVerticalStrut(4));
-        controls.add(seqCombo);
-        controls.add(Box.createVerticalStrut(4));
-        controls.add(frontierCheck);
+        controls.add(loadBtn);
         controls.add(Box.createVerticalStrut(8));
-        controls.add(new JLabel("Standalone Playback:"));
-        controls.add(stepBtn);
+        controls.add(new JLabel("Routing Algorithm:"));
+        controls.add(routingCombo);
         controls.add(Box.createVerticalStrut(4));
-        controls.add(runBurstBtn);
+        controls.add(new JLabel("Multi-Stop Sequencer:"));
+        controls.add(seqCombo);
+        controls.add(Box.createVerticalStrut(8));
+        controls.add(new JLabel("Playback:"));
+        controls.add(playBtn);
+        controls.add(Box.createVerticalStrut(4));
+        controls.add(step1Btn);
+        controls.add(Box.createVerticalStrut(4));
+        controls.add(step10Btn);
         controls.add(Box.createVerticalStrut(8));
         controls.add(new JLabel("Live Disruptions:"));
-        controls.add(jamModeBtn);
+        controls.add(jamBtn);
         controls.add(Box.createVerticalStrut(4));
-        controls.add(closeModeBtn);
+        controls.add(closeBtn);
         controls.add(Box.createVerticalStrut(4));
-        controls.add(shiftTramBtn);
-        controls.add(Box.createVerticalStrut(4));
-        controls.add(resetViewBtn);
+        controls.add(tramShiftBtn);
 
         leftDock.add(controls, BorderLayout.NORTH);
         leftDock.add(eventLog, BorderLayout.SOUTH);
-
-        mapCanvas.setEdgeClickListener(this::handleCanvasEdgeClick);
 
         JPanel rightDock = new JPanel();
         rightDock.setPreferredSize(new Dimension(340, 740));
         rightDock.setLayout(new BoxLayout(rightDock, BoxLayout.Y_AXIS));
         rightDock.add(travelTimeCard);
-        rightDock.add(Box.createVerticalStrut(8));
+        rightDock.add(Box.createVerticalStrut(6));
         rightDock.add(nodesExpandedCard);
-        rightDock.add(Box.createVerticalStrut(8));
-        rightDock.add(latencyCard);
-        rightDock.add(Box.createVerticalStrut(8));
+        rightDock.add(Box.createVerticalStrut(6));
+        rightDock.add(cacheStatsCard);
+        rightDock.add(Box.createVerticalStrut(6));
+        rightDock.add(deliveredCard);
+        rightDock.add(Box.createVerticalStrut(6));
+        rightDock.add(replanCard);
+        rightDock.add(Box.createVerticalStrut(6));
         rightDock.add(validatorBadge);
 
         add(leftDock, BorderLayout.WEST);
         add(mapCanvas, BorderLayout.CENTER);
         add(rightDock, BorderLayout.EAST);
+
+        playTimer = new Timer(180, e -> advanceTicks(1));
+    }
+
+    private JButton makeBtn(String text) {
+        JButton b = new JButton(text);
+        b.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return b;
     }
 
     private void loadStandaloneDemo() {
+        if (playTimer.isRunning()) playTimer.stop();
         stats.reset();
         standaloneTick = 0;
         incidentSeq = 1;
 
-        CityGraph graph = ScenarioLoader.loadCityGraph("/scenarios/demo_small/city_graph.json");
-        engine = new CityRoutingEngineImpl(graph);
+        cityGraph = ScenarioLoader.loadCityGraph("/scenarios/demo_small/city_graph.json");
+        engine = new CityRoutingEngineImpl(cityGraph);
         mapCanvas.setEngine(engine);
-        mapCanvas.setCurrentTick(standaloneTick);
 
         List<Trip> trips = Part2FixtureLoader.loadTrips(
                 "/scenarios/demo_small/trips_sample.json",
                 "/scenarios/demo_small/orders_sample.json",
-                graph.getDepotNodeId()
+                cityGraph.getDepotNodeId()
         );
-
-        // Seed a realistic rush-hour jam on arterial edge #104 so TD-A* vs Static Dijkstra shows immediate savings
-        TrafficEvent initialJam = new TrafficEvent(
-                "JAM-INIT", TrafficEvent.TrafficEventType.JAM, 104, null, 3.2, 0, 250
-        );
-        engine.applyEvent(initialJam, 0, stats);
-
-        int totalProposedEta = 0;
-        int totalStaticEta = 0;
-
-        // Measure TD-A* vs TD-Dijkstra node expansions on the first trip for live KPI evidence
-        StatsCounter aStarCounter = new StatsCounter();
-        StatsCounter dijkstraCounter = new StatsCounter();
-
-        for (int i = 0; i < trips.size(); i++) {
-            Trip trip = trips.get(i);
-            Route route = engine.planTrip(trip, standaloneTick, i == 0 ? aStarCounter : stats);
-            if (i == 0) {
-                engine.setRoutingMode(TdTspSolver.RoutingMode.TD_DIJKSTRA);
-                engine.planTrip(trip, standaloneTick, dijkstraCounter);
-                engine.setRoutingMode(TdTspSolver.RoutingMode.TD_ASTAR);
-            }
-            engine.dispatchVehicle(trip, route, standaloneTick);
-
-            totalProposedEta += route.totalTravelTicks();
-            int staticReal = engine.evaluateStaticBaselineRealTime(trip, standaloneTick);
-            if (staticReal < Integer.MAX_VALUE) {
-                totalStaticEta += staticReal;
-            }
-            eventLog.appendLine(String.format("Dispatched %s (%s) -> %d stops, ETA=%d ticks",
-                    trip.tripId(), trip.vehicle().getCarId(), route.orderedStopNodes().size(), route.totalTravelTicks()));
+        for (Trip t : trips) {
+            Route route = engine.planTrip(t, 0, stats);
+            engine.dispatchVehicle(t, route, 0);
+            eventLog.appendLine("Dispatched " + t.tripId() + " (" + t.assignedOrders().size()
+                    + " stops, ETA=" + route.totalTravelTicks() + " ticks)");
         }
-
-        double pctSaved = (totalStaticEta > 0)
-                ? (100.0 * (totalStaticEta - totalProposedEta) / totalStaticEta)
-                : 0.0;
-        travelTimeCard.setValue(String.format("%d vs %d ticks (%.1f%% faster)", totalProposedEta, totalStaticEta, pctSaved));
-
-        double pruningPct = (dijkstraCounter.nodesExpanded > 0)
-                ? (100.0 * (dijkstraCounter.nodesExpanded - aStarCounter.nodesExpanded) / dijkstraCounter.nodesExpanded)
-                : 0.0;
-        nodesExpandedCard.setValue(String.format("%d vs %d (-%.0f%%)",
-                aStarCounter.nodesExpanded, dijkstraCounter.nodesExpanded, pruningPct));
-
         refreshEvidence();
         mapCanvas.repaint();
     }
 
-    private void stepStandalone(int steps) {
+    private void togglePlay() {
+        if (engine == null) {
+            loadStandaloneDemo();
+        }
+        if (playTimer.isRunning()) {
+            playTimer.stop();
+            eventLog.appendLine("t=" + standaloneTick + " | PAUSED");
+        } else {
+            playTimer.start();
+            eventLog.appendLine("t=" + standaloneTick + " | PLAYING");
+        }
+    }
+
+    private void advanceTicks(int count) {
         if (engine == null) {
             loadStandaloneDemo();
             return;
         }
-        for (int s = 0; s < steps; s++) {
+        for (int i = 0; i < count; i++) {
             standaloneTick++;
-            var returned = engine.stepVehicles(standaloneTick);
-            for (var v : returned) {
-                eventLog.appendLine(String.format("t=%03d | %s returned to Depot!", standaloneTick, v.getCarId()));
+            engine.stepVehicles(standaloneTick);
+            if (engine.getActiveDispatches().isEmpty() && playTimer.isRunning()) {
+                playTimer.stop();
+                eventLog.appendLine("t=" + standaloneTick + " | All vehicles returned to depot.");
+                break;
             }
         }
-        mapCanvas.setCurrentTick(standaloneTick);
         refreshEvidence();
+        mapCanvas.repaint();
     }
 
-    private void handleCanvasEdgeClick(CityEdge edge) {
-        if (engine == null || edge == null) return;
-        CityMapCanvas.ClickMode mode = mapCanvas.getClickMode();
-        if (mode == CityMapCanvas.ClickMode.ADD_JAM) {
-            TrafficEvent jam = new TrafficEvent(
-                    "JAM-" + (incidentSeq++),
-                    TrafficEvent.TrafficEventType.JAM,
-                    edge.getId(),
-                    null,
-                    3.0,
-                    standaloneTick,
-                    standaloneTick + 120
-            );
-            var report = engine.applyEvent(jam, standaloneTick, stats);
-            eventLog.appendLine(String.format("t=%03d JAM on Edge #%d (%d->%d) | replanned=%d (%.2f ms)",
-                    standaloneTick, edge.getId(), edge.getFrom(), edge.getTo(),
-                    report.affectedVehicles(), report.replanLatencyMs()));
-        } else if (mode == CityMapCanvas.ClickMode.TOGGLE_CLOSURE) {
-            boolean closing = !edge.isClosed();
-            TrafficEvent ev = new TrafficEvent(
-                    (closing ? "CLOSE-" : "OPEN-") + (incidentSeq++),
-                    closing ? TrafficEvent.TrafficEventType.CLOSURE : TrafficEvent.TrafficEventType.REOPEN,
-                    edge.getId(),
-                    null,
-                    1.0,
-                    standaloneTick,
-                    standaloneTick + 300
-            );
-            var report = engine.applyEvent(ev, standaloneTick, stats);
-            eventLog.appendLine(String.format("t=%03d %s Edge #%d (%d->%d) | replanned=%d (%.2f ms)",
-                    standaloneTick, closing ? "CLOSED" : "REOPENED", edge.getId(), edge.getFrom(), edge.getTo(),
-                    report.affectedVehicles(), report.replanLatencyMs()));
+    private void injectIncident(TrafficEvent.TrafficEventType type) {
+        if (engine == null || cityGraph == null) {
+            loadStandaloneDemo();
         }
+        int edgeId = cityGraph.getEdges().keySet().iterator().next();
+        String tramId = cityGraph.getTramLines().isEmpty() ? null : cityGraph.getTramLines().get(0).lineId();
+        double mult = (type == TrafficEvent.TrafficEventType.JAM) ? 3.0
+                : (type == TrafficEvent.TrafficEventType.TRAM_SHIFT ? 4.0 : 1.0);
+
+        TrafficEvent ev = new TrafficEvent(
+                "UI-" + type + "-" + (incidentSeq++),
+                type,
+                type == TrafficEvent.TrafficEventType.TRAM_SHIFT ? -1 : edgeId,
+                type == TrafficEvent.TrafficEventType.TRAM_SHIFT ? tramId : null,
+                mult,
+                standaloneTick,
+                standaloneTick + 80
+        );
+        var rep = engine.applyEvent(ev, standaloneTick, stats);
+        replanCard.setValue(String.format("%.2f ms (%d vans)", rep.replanLatencyMs(), rep.affectedVehicles()));
+        eventLog.appendLine(String.format("t=%03d | %s -> replanned %d van(s) in %.2f ms",
+                standaloneTick, ev.eventId(), rep.affectedVehicles(), rep.replanLatencyMs()));
         refreshEvidence();
         mapCanvas.repaint();
     }
 
     private void refreshEvidence() {
         if (engine == null) return;
-        double p95 = stats.percentileMs(95.0);
-        latencyCard.setValue(String.format("p95: %.2f ms (p50: %.2f ms)", p95, stats.percentileMs(50.0)));
+        travelTimeCard.setValue(engine.getCumulativeProposedTime() + " vs. " + engine.getCumulativeStaticTime() + " ticks");
+        nodesExpandedCard.setValue(String.valueOf(stats.nodesExpanded));
+        cacheStatsCard.setValue(stats.cacheHits + " / " + stats.cacheMisses);
+        deliveredCard.setValue(String.valueOf(engine.getDeliveredOrders().size()));
+
         ValidationReport report = validator.verifyEngineState(engine, standaloneTick);
         validatorBadge.update(report);
     }
