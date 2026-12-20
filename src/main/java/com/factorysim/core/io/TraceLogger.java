@@ -14,6 +14,10 @@ public class TraceLogger {
         entries.add(String.format("t=%04d | %-14s | seq=%d", tick, event.type(), event.sequenceId()));
     }
 
+    public void log(int tick, String message) {
+        entries.add(String.format("t=%04d | %s", tick, message));
+    }
+
     public List<String> getEntries() {
         return Collections.unmodifiableList(entries);
     }

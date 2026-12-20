@@ -60,8 +60,7 @@ public class PipelineDashboardTab extends JPanel {
                 try {
                     Path csvPath = get();
                     List<String> lines = Files.readAllLines(csvPath);
-                    csvOutput.setText(String.join("
-", lines));
+                    csvOutput.setText(String.join("\n", lines));
 
                     Map<String, Double> chartData = new LinkedHashMap<>();
                     for (String line : lines) {

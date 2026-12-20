@@ -75,6 +75,7 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
     private boolean useDualCapacity = false;
     private boolean useLifoLoader = true;
 
+    private int currentSimTick = 0;
     private int lastActiveTick = 0;
     private double lastReplanLatencyMs = 0.0;
     private int lastProposedRehandles = 0;
@@ -258,9 +259,17 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
      */
     @Override
     public List<Order> stepPickers(int currentTick, StatsCounter stats) {
+        this.currentSimTick = currentTick;
         WarehouseGrid grid = inbound.getWarehouseGrid();
         GridPos dock = grid.getDockPos();
 
+        if (intakeQueue.backorderCount() > 0) {
+            for (OrderIntakeQueue.ReservationOutcome out : intakeQueue.retryBackorders(inbound, dock)) {
+                if (out.resultingState() == Order.OrderState.RESERVED) {
+                    registerReservedOrder(out.order(), out.allocations());
+                }
+            }
+        }
         processPendingIntake();
         assignAndPlanReservedPicks(stats);
 
@@ -405,8 +414,8 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
     @Override
     public List<Trip> buildTrips(List<Order> ready, List<Vehicle> availableCars, StatsCounter stats) {
         TripBuilder.TripBuildResult result = useDualCapacity
-                ? tripBuilder.buildFleetTripsDualCapacity(ready, availableCars, cityGraph, useKnapsackDp, lastActiveTick, stats)
-                : tripBuilder.buildFleetTrips(ready, availableCars, cityGraph, useKnapsackDp, lastActiveTick, stats);
+                ? tripBuilder.buildFleetTripsDualCapacity(ready, availableCars, cityGraph, useKnapsackDp, Math.max(currentSimTick, lastActiveTick), stats)
+                : tripBuilder.buildFleetTrips(ready, availableCars, cityGraph, useKnapsackDp, Math.max(currentSimTick, lastActiveTick), stats);
 
         for (Trip t : result.trips()) {
             readyOrders.removeAll(t.assignedOrders());

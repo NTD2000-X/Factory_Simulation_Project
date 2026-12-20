@@ -161,7 +161,10 @@ public class InboundEngineImpl implements InboundEngine {
             return List.of();
         }
         if (nearPosition != null) {
-            unreserved.sort(Comparator.comparingInt(a -> a.accessTile().manhattanTo(nearPosition)));
+            unreserved.sort(Comparator
+                    .comparingInt((StockAllocation a) -> a.accessTile().manhattanTo(nearPosition))
+                    .thenComparingInt(StockAllocation::expiryTick)
+                    .thenComparing(StockAllocation::crateId));
         }
         return new ArrayList<>(unreserved.subList(0, qty));
     }

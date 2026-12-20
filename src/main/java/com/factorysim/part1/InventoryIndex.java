@@ -74,4 +74,9 @@ public class InventoryIndex {
         }
         return copy;
     }
+
+    /** Backward-compatible alias for snapshot(). */
+    public Map<String, List<StockAllocation>> rawMap() {
+        return snapshot();
+    }
 }

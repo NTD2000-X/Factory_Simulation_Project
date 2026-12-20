@@ -238,8 +238,8 @@ public class Part3BenchmarkSuite {
         List<BenchmarkRow> rows = runAll(seed);
         try (BufferedWriter writer = Files.newBufferedWriter(csvFile, StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
             for (BenchmarkRow r : rows) {
-                writer.newLine();
                 writer.write(r.toCsvLine());
+                writer.newLine();
             }
         }
         System.out.println("[Part3BenchmarkSuite] Exported " + rows.size() + " Part 3 benchmark rows.");

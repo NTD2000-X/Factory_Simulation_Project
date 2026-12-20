@@ -16,6 +16,10 @@ public class ValidationReport {
         violations.add(message);
     }
 
+    public void fail(String message) {
+        addViolation(message);
+    }
+
     public boolean isValid() {
         return violations.isEmpty();
     }

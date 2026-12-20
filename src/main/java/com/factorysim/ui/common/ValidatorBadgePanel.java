@@ -26,4 +26,8 @@ public class ValidatorBadgePanel extends JPanel {
             status.setForeground(ThemePalette.ROAD_JAM);
         }
     }
+
+    public void updateReport(ValidationReport report) {
+        update(report);
+    }
 }

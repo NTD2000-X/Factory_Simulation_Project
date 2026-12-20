@@ -17,4 +17,8 @@ public class EventLogPanel extends JScrollPane {
         area.append(line + "\n");
         area.setCaretPosition(area.getDocument().getLength());
     }
+
+    public void append(String line) {
+        appendLine(line);
+    }
 }

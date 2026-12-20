@@ -70,10 +70,14 @@ public class Part3Validator {
         ValidationReport fifo = verifyFifo(graph, costModel, Math.max(200, currentTick));
         fifo.getViolations().forEach(report::addViolation);
 
-        // 2. Verify all completed routes replay identically
+        // 2. Verify completed routes matching the current graph version replay identically
+        //    (avoids falsely replaying already-finished historical trips against later closures/jams)
+        int liveVersion = graph.getGraphEventVersion();
         for (Route r : engine.getCompletedRoutes()) {
-            ValidationReport rr = verifyRoute(graph, costModel, r);
-            rr.getViolations().forEach(report::addViolation);
+            if (r.graphVersionUsed() == liveVersion) {
+                ValidationReport rr = verifyRoute(graph, costModel, r);
+                rr.getViolations().forEach(report::addViolation);
+            }
         }
 
         // 3. Verify active vehicles have valid node IDs and no duplicate delivered orders

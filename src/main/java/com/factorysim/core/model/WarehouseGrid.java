@@ -9,6 +9,7 @@ public class WarehouseGrid {
     private final int rows;
     private final int cols;
     private final GridPos dockPos;
+    private final Set<GridPos> wallCells = new HashSet<>();
     private final Set<GridPos> blockedCells = new HashSet<>();
     private final Set<GridPos> shelfCells = new HashSet<>();
     private final List<ShelfSlot> shelves = new ArrayList<>();
@@ -17,6 +18,7 @@ public class WarehouseGrid {
         this.rows = rows;
         this.cols = cols;
         this.dockPos = dockPos;
+        this.wallCells.addAll(walls);
         this.blockedCells.addAll(walls);
         this.shelves.addAll(shelves);
         for (ShelfSlot s : shelves) {
@@ -31,7 +33,19 @@ public class WarehouseGrid {
     public Set<GridPos> getBlockedCells() { return blockedCells; }
 
     public boolean inBounds(GridPos p) {
-        return p.row() >= 0 && p.row() < rows && p.col() >= 0 && p.col() < cols;
+        return p != null && p.row() >= 0 && p.row() < rows && p.col() >= 0 && p.col() < cols;
+    }
+
+    public boolean isInside(GridPos p) {
+        return inBounds(p);
+    }
+
+    public boolean isWall(GridPos p) {
+        return wallCells.contains(p);
+    }
+
+    public boolean isBlocked(GridPos p) {
+        return blockedCells.contains(p);
     }
 
     public boolean isWalkable(GridPos p) {
@@ -45,6 +59,8 @@ public class WarehouseGrid {
     }
 
     public void unblockAisle(GridPos cell) {
-        blockedCells.remove(cell);
+        if (!wallCells.contains(cell)) {
+            blockedCells.remove(cell);
+        }
     }
 }
