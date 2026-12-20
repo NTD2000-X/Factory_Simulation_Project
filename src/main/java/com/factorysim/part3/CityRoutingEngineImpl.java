@@ -67,6 +67,8 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
         public List<Route> getPreviousRoutes() { return Collections.unmodifiableList(previousRoutes); }
         public int getTotalSimulatedTicks() { return totalSimulatedTicks; }
         public int getTotalTramWaitSuffered() { return totalTramWaitSuffered; }
+        public int getPathCursor() { return pathCursor; }
+        public int getEdgeDepartTick() { return edgeDepartTick; }
     }
 
     private final CityGraph graph;
@@ -309,7 +311,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             String tid = (event != null && event.type() == TrafficEvent.TrafficEventType.TRAM_SHIFT)
                     ? ((event.tramLineId() == null || event.tramLineId().isBlank()) ? "*" : event.tramLineId())
                     : (event != null ? event.tramLineId() : null);
-            if (!replanner.routeAffectedBy(graph, dispatch.getRoute(), eid, tid)) {
+            if (!isRemainingPathAffected(dispatch, eid, tid)) {
                 continue;
             }
 
@@ -437,6 +439,30 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             }
         }
         return best;
+    }
+
+
+    private boolean isRemainingPathAffected(ActiveDispatch dispatch, int edgeId, String tramLineId) {
+        List<Integer> path = dispatch.getFullNodePath();
+        int start = Math.max(0, dispatch.pathCursor);
+        for (int i = start; i + 1 < path.size(); i++) {
+            int u = path.get(i);
+            int v = path.get(i + 1);
+            if (edgeId >= 0) {
+                for (CityEdge e : graph.outgoing(u)) {
+                    if (e.getTo() == v && e.getId() == edgeId) {
+                        return true;
+                    }
+                }
+            }
+            if (tramLineId != null && !tramLineId.isBlank()) {
+                var node = graph.getNode(v);
+                if (node != null && node.isTramCrossing()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public CityGraph getGraph() { return graph; }
