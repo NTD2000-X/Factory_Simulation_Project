@@ -22,4 +22,8 @@ public class StatusFooterBar extends JPanel {
     public void setCursorStatus(String text) {
         leftStatus.setText("  " + text);
     }
+
+    public void setSeed(long seed) {
+        rightStatus.setText("Seed: " + seed + "  |  Java 21 Swing  ");
+    }
 }

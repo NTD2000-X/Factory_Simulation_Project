@@ -388,4 +388,20 @@ public class FulfillmentTabPanel extends JPanel {
         ValidationReport report = validator.verifyEngineState(engine);
         validatorBadge.update(report);
     }
+
+    public void stepFromTopBar() {
+        advanceTicks(1);
+    }
+
+    public void resetFromTopBar() {
+        loadStandaloneDemo();
+    }
+
+    public void setAlgorithmModeFromTopBar(boolean proposed) {
+        if (engine != null) {
+            engine.setUseProposedPickerMode(proposed);
+            engine.setUseKnapsackDp(proposed);
+            eventLog.appendLine("TopBar mode -> " + (proposed ? "Proposed (A*+2-Opt + Knapsack)" : "Baseline (S-Shape + Greedy)"));
+        }
+    }
 }

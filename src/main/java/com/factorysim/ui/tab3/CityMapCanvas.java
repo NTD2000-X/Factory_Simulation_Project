@@ -22,6 +22,7 @@ import java.util.List;
  */
 public class CityMapCanvas extends JPanel {
     private CityRoutingEngineImpl engine;
+    private int currentTick = 0;
 
     public CityMapCanvas() {
         setDoubleBuffered(true);
@@ -30,6 +31,11 @@ public class CityMapCanvas extends JPanel {
 
     public void setEngine(CityRoutingEngineImpl engine) {
         this.engine = engine;
+        repaint();
+    }
+
+    public void setCurrentTick(int tick) {
+        this.currentTick = tick;
         repaint();
     }
 
@@ -79,7 +85,7 @@ public class CityMapCanvas extends JPanel {
                 g2.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
                         10f, new float[]{6f, 6f}, 0f));
             } else {
-                double mult = engine.getCostModel().trafficMultiplier(e, 0);
+                double mult = engine.getCostModel().trafficMultiplier(e, currentTick);
                 g2.setColor(mult >= 2.0 ? ThemePalette.ROAD_JAM
                         : (mult > 1.05 ? ThemePalette.ROAD_MOD : ThemePalette.ROAD_FREE));
                 g2.setStroke(new BasicStroke(1.8f));

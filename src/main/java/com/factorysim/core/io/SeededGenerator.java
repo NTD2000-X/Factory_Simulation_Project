@@ -28,6 +28,12 @@ public class SeededGenerator {
 
     /** Generates a deterministic synthetic list of N crates across 4 zones (0..3). */
     public List<Crate> generateCrates(int count, int arrivalTick, int maxCrateSize) {
+        return generateCrates("GEN", count, arrivalTick, maxCrateSize);
+    }
+
+    /** Generates a deterministic synthetic list of N crates with a batch-unique ID prefix. */
+    public List<Crate> generateCrates(String idPrefix, int count, int arrivalTick, int maxCrateSize) {
+        String prefix = (idPrefix == null || idPrefix.isBlank()) ? "GEN" : idPrefix;
         List<Crate> crates = new ArrayList<>(count);
         int boundedMax = Math.max(1, maxCrateSize);
         for (int i = 0; i < count; i++) {
@@ -38,14 +44,14 @@ public class SeededGenerator {
             int weight = size * 3;
             int popularityClass = 1 + random.nextInt(5); // 1..5
             int expiryTick = arrivalTick + 100 + random.nextInt(900);
-            String crateId = String.format("GEN-C%06d", i + 1);
+            String crateId = String.format("%s-C%06d", prefix, i + 1);
             crates.add(new Crate(crateId, sku, size, weight, zoneId, popularityClass, expiryTick, arrivalTick));
         }
         return crates;
     }
 
     public CargoBatch generateCargoBatch(String batchId, String truckId, int arrivalTick, int count, int maxCrateSize) {
-        return new CargoBatch(batchId, truckId, arrivalTick, generateCrates(count, arrivalTick, maxCrateSize));
+        return new CargoBatch(batchId, truckId, arrivalTick, generateCrates(batchId, count, arrivalTick, maxCrateSize));
     }
 
     /** Generates a scalable synthetic warehouse grid with S shelf slots for scaling experiments. */

@@ -179,7 +179,7 @@ public class CityTabPanel extends JPanel {
                     + " stops, ETA=" + route.totalTravelTicks() + " ticks)");
         }
         refreshEvidence();
-        mapCanvas.repaint();
+        mapCanvas.setCurrentTick(standaloneTick);
     }
 
     private void togglePlay() {
@@ -210,7 +210,7 @@ public class CityTabPanel extends JPanel {
             }
         }
         refreshEvidence();
-        mapCanvas.repaint();
+        mapCanvas.setCurrentTick(standaloneTick);
     }
 
     private void injectIncident(TrafficEvent.TrafficEventType type) {
@@ -236,7 +236,7 @@ public class CityTabPanel extends JPanel {
         eventLog.appendLine(String.format("t=%03d | %s -> replanned %d van(s) in %.2f ms",
                 standaloneTick, ev.eventId(), rep.affectedVehicles(), rep.replanLatencyMs()));
         refreshEvidence();
-        mapCanvas.repaint();
+        mapCanvas.setCurrentTick(standaloneTick);
     }
 
     private void refreshEvidence() {
@@ -248,5 +248,21 @@ public class CityTabPanel extends JPanel {
 
         ValidationReport report = validator.verifyEngineState(engine, standaloneTick);
         validatorBadge.update(report);
+    }
+
+    public void stepFromTopBar() {
+        advanceTicks(1);
+    }
+
+    public void resetFromTopBar() {
+        loadStandaloneDemo();
+    }
+
+    public void setAlgorithmModeFromTopBar(boolean proposed) {
+        if (engine != null) {
+            engine.setRoutingMode(proposed ? TdTspSolver.RoutingMode.TD_ASTAR : TdTspSolver.RoutingMode.STATIC_BASELINE);
+            engine.setSequencerMode(proposed ? TdTspSolver.SequencerMode.NN_TWO_OPT : TdTspSolver.SequencerMode.NEAREST_FIRST);
+            eventLog.appendLine("TopBar mode -> " + (proposed ? "Proposed (TD-A* + 2-Opt)" : "Baseline (Static Dijkstra)"));
+        }
     }
 }
