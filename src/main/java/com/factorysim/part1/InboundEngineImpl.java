@@ -212,6 +212,11 @@ public class InboundEngineImpl implements InboundEngine {
         rebuildSpatialStructures();
     }
 
+    public void unblockAisle(GridPos cell) {
+        grid.unblockAisle(cell);
+        rebuildSpatialStructures();
+    }
+
     @Override
     public WarehouseGrid getWarehouseGrid() {
         return grid;

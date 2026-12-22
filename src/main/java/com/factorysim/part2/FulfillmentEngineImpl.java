@@ -401,6 +401,41 @@ public class FulfillmentEngineImpl implements FulfillmentEngine {
         }
     }
 
+    /** Reopens a previously blocked non-wall aisle and replans active pickers smoothly from currentPos. */
+    public void unblockAisle(GridPos cell, int currentTick, StatsCounter stats) {
+        WarehouseGrid grid = inbound.getWarehouseGrid();
+        GridPos dock = grid.getDockPos();
+        if (cell == null || grid.isWall(cell)) return;
+        long t0 = System.nanoTime();
+        grid.unblockAisle(cell);
+        pathfinder.invalidateCache();
+        for (Picker picker : pickers) {
+            PickerRuntime rt = runtimes.get(picker.getPickerId());
+            boolean hasWork = !picker.getRemainingStops().isEmpty()
+                    || !rt.carriedAtHand.isEmpty()
+                    || !picker.getCurrentPos().equals(dock);
+            if (hasWork) {
+                replanSinglePickerFromCurrentPos(picker, grid, dock, stats);
+            }
+        }
+        lastReplanLatencyMs = (System.nanoTime() - t0) / 1_000_000.0;
+        if (stats != null) stats.recordLatencyMs(lastReplanLatencyMs);
+    }
+
+    /** Returns true if at least one picker can make legal walkable progress (false when completely boxed in). */
+    public boolean hasMovableActiveWork() {
+        if (!hasActiveWork()) return false;
+        WarehouseGrid grid = inbound.getWarehouseGrid();
+        for (Picker p : pickers) {
+            PickerRuntime rt = runtimes.get(p.getPickerId());
+            if (!rt.activePath.isEmpty() && rt.pathCursor + 1 < rt.activePath.size()) {
+                GridPos nextPos = rt.activePath.get(rt.pathCursor + 1);
+                if (grid.isWalkable(nextPos)) return true;
+            }
+        }
+        return !intakeQueue.isEmpty();
+    }
+
     @Override
     public boolean shouldDispatchTrips(int currentTick, List<Vehicle> availableCars) {
         return !readyOrders.isEmpty() && availableCars != null && !availableCars.isEmpty();

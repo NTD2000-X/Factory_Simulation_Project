@@ -16,9 +16,14 @@ import java.util.List;
  */
 public class DynamicReplanner {
     private final TdTspSolver tspSolver;
+    private VersionedRouteCache routeCache;
 
     public DynamicReplanner(TdTspSolver tspSolver) {
         this.tspSolver = tspSolver;
+    }
+
+    public void setRouteCache(VersionedRouteCache routeCache) {
+        this.routeCache = routeCache;
     }
 
     /**
@@ -59,10 +64,10 @@ public class DynamicReplanner {
                                      TdTspSolver.SequencerMode sequencerMode,
                                      StatsCounter stats) {
         Vehicle v = trip.vehicle();
-        boolean midEdge = v.getCurrentNode() != v.getNextNode() && v.getEtaNextNode() > currentTick;
+        boolean midEdge = v.getCurrentNode() != v.getNextNode();
 
         int anchorNode = midEdge ? v.getNextNode() : v.getCurrentNode();
-        int anchorTick = midEdge ? v.getEtaNextNode() : currentTick;
+        int anchorTick = midEdge ? Math.max(currentTick, v.getEtaNextNode()) : currentTick;
 
         // Edge case: if vehicle was mid-edge on an edge that just closed, allow finishing current traversal
         // or if anchorNode itself is disconnected, return explicit empty/unreachable leg cleanly.
@@ -81,19 +86,19 @@ public class DynamicReplanner {
         // If vehicle is returning to depot after delivering all orders
         if (remainingOrders == null || remainingOrders.isEmpty()) {
             int depot = graph.getDepotNodeId();
+            int finishTick = anchorTick;
             if (anchorNode != depot) {
                 RouteLeg returnLeg = solveSingleLeg(graph, costModel, anchorNode, depot, anchorTick, routingMode, stats);
-                if (!returnLeg.nodePath().isEmpty()) {
-                    newLegs.add(returnLeg);
-                    anchorTick = returnLeg.arriveTick();
-                }
+                newLegs.add(returnLeg);
+                finishTick = returnLeg.arriveTick();
             }
+            int totalRet = (finishTick == Integer.MAX_VALUE) ? Integer.MAX_VALUE : Math.max(0, finishTick - currentTick);
             return new Route(
                     trip.tripId(),
                     List.of(depot),
                     List.of(),
                     newLegs,
-                    Math.max(0, anchorTick - currentTick),
+                    totalRet,
                     sumTramWait(newLegs),
                     graph.getGraphEventVersion()
             );
@@ -124,9 +129,7 @@ public class DynamicReplanner {
         if (cursorTick < Integer.MAX_VALUE && cursorNode != graph.getDepotNodeId()) {
             RouteLeg returnLeg = solveSingleLeg(graph, costModel, cursorNode, graph.getDepotNodeId(), cursorTick, routingMode, stats);
             newLegs.add(returnLeg);
-            if (returnLeg.arriveTick() < Integer.MAX_VALUE) {
-                cursorTick = returnLeg.arriveTick();
-            }
+            cursorTick = returnLeg.arriveTick();
         }
 
         int totalTravel = (cursorTick == Integer.MAX_VALUE) ? Integer.MAX_VALUE : Math.max(0, cursorTick - currentTick);
@@ -170,11 +173,23 @@ public class DynamicReplanner {
     private RouteLeg solveSingleLeg(CityGraph graph, FifoCostModel costModel,
                                     int from, int to, int departTick,
                                     TdTspSolver.RoutingMode mode, StatsCounter stats) {
-        return switch (mode) {
+        if (routeCache != null) {
+            RouteLeg cached = routeCache.getIfValid(from, to, departTick, mode, graph.getGraphEventVersion());
+            if (cached != null) {
+                if (stats != null) stats.cacheHits++;
+                return cached;
+            }
+            if (stats != null) stats.cacheMisses++;
+        }
+        RouteLeg leg = switch (mode) {
             case TD_ASTAR -> new TdAStarSolver().solve(graph, costModel, from, to, departTick, stats);
             case TD_DIJKSTRA -> new TdDijkstraSolver().solve(graph, costModel, from, to, departTick, stats);
             case STATIC_BASELINE -> new StaticDijkstraBaseline().planStaticRoute(graph, from, to, departTick, stats);
         };
+        if (routeCache != null) {
+            routeCache.put(from, to, departTick, mode, graph.getGraphEventVersion(), leg);
+        }
+        return leg;
     }
 
     private int sumTramWait(List<RouteLeg> legs) {

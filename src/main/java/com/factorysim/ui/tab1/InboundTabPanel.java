@@ -172,8 +172,14 @@ public class InboundTabPanel extends JPanel {
 
         canvas.setOnAisleClicked(pos -> {
             if (engine != null) {
-                engine.onAisleBlocked(pos);
-                eventLog.append("Aisle blocked at (" + pos.row() + "," + pos.col() + ") -> BFS recomputed");
+                if (engine.getWarehouseGrid().isBlocked(pos)) {
+                    engine.unblockAisle(pos);
+                    eventLog.append("Aisle UNBLOCKED at (" + pos.row() + "," + pos.col() + ") -> BFS recomputed");
+                } else {
+                    engine.onAisleBlocked(pos);
+                    eventLog.append("Aisle blocked at (" + pos.row() + "," + pos.col() + ") -> BFS recomputed");
+                }
+                canvas.clearAnimation(pendingQueue.size(), "BFS dock distances recomputed");
                 refreshValidator();
             }
         });
@@ -207,10 +213,11 @@ public class InboundTabPanel extends JPanel {
         if (engine == null) {
             loadStandaloneDemo(false);
         }
-        if (pendingQueue.isEmpty()) {
-            spawnRushTruck(false);
-        }
         stepOneCrate();
+    }
+
+    public boolean hasPendingCrates() {
+        return !pendingQueue.isEmpty();
     }
 
     public void resetFromTopBar() {

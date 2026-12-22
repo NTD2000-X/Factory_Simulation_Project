@@ -33,11 +33,11 @@ import java.util.function.Consumer;
 
 /**
  * [M3] Interactive mini-city map canvas with:
- *  - Smooth per-tick vehicle interpolation along edges (no stuck-at-node jumps)
- *  - Live congestion colors at currentTick, dashed black+red-X road closures, and highlight ring on last incident
- *  - Dashed pre-reroute trails vs. solid active detours (per-van colors + customer stop rings)
- *  - Animated tram tracks & tram crossing signals (Blocked = red-framed cyan square, Warning = amber, Clear = cyan)
- *  - Click-on-road Jam / Close-Reopen modes, Explored A* Frontier overlay, pan/zoom, and hover tooltips
+ *  - Bidirectional street status rendering & hover tooltips (shows worst state across u->v & v->u)
+ *  - Smooth per-tick vehicle interpolation along edges (no frozen jumps)
+ *  - Clean single last pre-reroute dashed trail vs. solid active detour (no spaghetti buildup)
+ *  - Animated tram tracks & crossing signals (Blocked = red-framed cyan box, Warning = amber, Clear = cyan)
+ *  - Click-on-road Jam / Close-Reopen modes, Explored A* Frontier overlay, pan/zoom & tooltips
  */
 public class CityMapCanvas extends JPanel {
     public enum ClickMode {
@@ -166,6 +166,16 @@ public class CityMapCanvas extends JPanel {
         repaint();
     }
 
+    private CityEdge findReverseEdge(CityGraph graph, CityEdge edge) {
+        if (graph == null || edge == null) return null;
+        for (CityEdge rev : graph.outgoing(edge.getTo())) {
+            if (rev.getTo() == edge.getFrom()) {
+                return rev;
+            }
+        }
+        return null;
+    }
+
     private void updateHover(Point p) {
         hoveredNode = null;
         hoveredEdge = null;
@@ -182,17 +192,28 @@ public class CityMapCanvas extends JPanel {
         }
         if (hoveredNode != null && clickMode == ClickMode.INSPECT) return;
 
-        double bestEdgeDist = 8.5;
+        double bestEdgeDist = 9.0;
+        CityEdge chosen = null;
         for (CityEdge e : graph.getEdges().values()) {
             Point p1 = screenCoords.get(e.getFrom());
             Point p2 = screenCoords.get(e.getTo());
             if (p1 == null || p2 == null) continue;
             double d = Line2D.ptSegDist(p1.x, p1.y, p2.x, p2.y, p.x, p.y);
-            if (d < bestEdgeDist) {
+            if (d < bestEdgeDist - 0.5) {
                 bestEdgeDist = d;
-                hoveredEdge = e;
+                chosen = e;
+            } else if (chosen != null && Math.abs(d - bestEdgeDist) <= 0.5) {
+                // Prefer closed or jammed twin edge when both directions overlap identically
+                if (e.isClosed() && !chosen.isClosed()) {
+                    chosen = e;
+                } else if (!chosen.isClosed()
+                        && engine.getCostModel().trafficMultiplier(e, currentTick)
+                        > engine.getCostModel().trafficMultiplier(chosen, currentTick)) {
+                    chosen = e;
+                }
             }
         }
+        hoveredEdge = chosen;
         if (hoveredEdge != null && clickMode != ClickMode.INSPECT) {
             hoveredNode = null;
         }
@@ -243,18 +264,17 @@ public class CityMapCanvas extends JPanel {
             }
         }
 
-        // 3. Road edges colored by live congestion at currentTick (with closed & highlighted edges drawn on top)
+        // 3. Road edges: pass 1 free/moderate, pass 2 jams/closures on top
         Stroke normalStroke = new BasicStroke(1.5f);
         Stroke arterialStroke = new BasicStroke(2.3f);
-        Stroke jamStroke = new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-        Stroke closedStroke = new BasicStroke(3.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+        Stroke jamStroke = new BasicStroke(4.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        Stroke closedStroke = new BasicStroke(3.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
                 10.0f, new float[]{5.0f, 4.0f}, 0.0f);
 
-        // First pass: free-flow & moderate roads
         for (CityEdge e : graph.getEdges().values()) {
             if (e.isClosed()) continue;
             double mult = costModel.trafficMultiplier(e, currentTick);
-            if (mult > 2.0) continue;
+            if (mult > 1.8) continue;
             Point p1 = screenCoords.get(e.getFrom());
             Point p2 = screenCoords.get(e.getTo());
             if (p1 == null || p2 == null) continue;
@@ -263,7 +283,6 @@ public class CityMapCanvas extends JPanel {
             g2.drawLine(p1.x, p1.y, p2.x, p2.y);
         }
 
-        // Second pass: jammed & closed roads drawn prominently on top so opposite free edges never hide them
         for (CityEdge e : graph.getEdges().values()) {
             Point p1 = screenCoords.get(e.getFrom());
             Point p2 = screenCoords.get(e.getTo());
@@ -281,7 +300,7 @@ public class CityMapCanvas extends JPanel {
                 g2.drawLine(mx - 5, my + 5, mx + 5, my - 5);
             } else {
                 double mult = costModel.trafficMultiplier(e, currentTick);
-                if (mult > 2.0) {
+                if (mult > 1.8) {
                     g2.setColor(ThemePalette.ROAD_JAM);
                     g2.setStroke(jamStroke);
                     g2.drawLine(p1.x, p1.y, p2.x, p2.y);
@@ -297,26 +316,24 @@ public class CityMapCanvas extends JPanel {
             }
         }
 
-        // 4. Pre-reroute dashed trails & active solid van routes + customer stop circles
+        // 4. Only the MOST RECENT pre-reroute dashed trail + active solid van routes + customer stop rings
         int vanIdx = 0;
         for (CityRoutingEngineImpl.ActiveDispatch dispatch : engine.getActiveDispatches().values()) {
             Color vanColor = VAN_COLORS[vanIdx % VAN_COLORS.length];
             vanIdx++;
 
-            // Dashed previous pre-reroute routes so detours are immediately visible
-            g2.setColor(new Color(vanColor.getRed(), vanColor.getGreen(), vanColor.getBlue(), 135));
-            g2.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
-                    10.0f, new float[]{6.0f, 5.0f}, 0.0f));
-            for (Route oldRoute : dispatch.getPreviousRoutes()) {
-                drawRouteLegs(g2, oldRoute);
+            List<Route> prevRoutes = dispatch.getPreviousRoutes();
+            if (!prevRoutes.isEmpty()) {
+                g2.setColor(new Color(vanColor.getRed(), vanColor.getGreen(), vanColor.getBlue(), 110));
+                g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                        10.0f, new float[]{6.0f, 5.0f}, 0.0f));
+                drawRouteLegs(g2, prevRoutes.get(prevRoutes.size() - 1));
             }
 
-            // Solid current active route
             g2.setColor(vanColor);
             g2.setStroke(new BasicStroke(3.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             drawRouteLegs(g2, dispatch.getRoute());
 
-            // Customer delivery stop markers
             for (int stopNode : dispatch.getRoute().orderedStopNodes()) {
                 Point sp = screenCoords.get(stopNode);
                 if (sp != null) {
@@ -366,7 +383,7 @@ public class CityMapCanvas extends JPanel {
             }
         }
 
-        // 6. Moving Delivery Vans (smoothly interpolated along edge using edgeDepartTick -> etaNextNode)
+        // 6. Moving Delivery Vans (smoothly interpolated along edges; red border if stalled/boxed in)
         vanIdx = 0;
         g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
         for (CityRoutingEngineImpl.ActiveDispatch dispatch : engine.getActiveDispatches().values()) {
@@ -388,7 +405,8 @@ public class CityMapCanvas extends JPanel {
                 vy = (int) Math.round(pFrom.y + (pTo.y - pFrom.y) * frac);
             }
 
-            g2.setColor(vanColor);
+            boolean stalled = dispatch.getRoute().totalTravelTicks() == Integer.MAX_VALUE;
+            g2.setColor(stalled ? ThemePalette.ROAD_JAM : vanColor);
             g2.fillRoundRect(vx - 16, vy - 9, 32, 18, 6, 6);
             g2.setColor(Color.WHITE);
             g2.setStroke(new BasicStroke(1.5f));
@@ -398,7 +416,7 @@ public class CityMapCanvas extends JPanel {
 
         // 7. Legend & Hover Tooltip
         drawLegend(g2);
-        drawHoverTooltip(g2, costModel, tramSchedule);
+        drawHoverTooltip(g2, graph, costModel, tramSchedule);
     }
 
     private void drawRouteLegs(Graphics2D g2, Route route) {
@@ -447,10 +465,10 @@ public class CityMapCanvas extends JPanel {
         int lx = 14;
         int ly = getHeight() - 108;
         g2.setColor(new Color(255, 255, 255, 235));
-        g2.fillRoundRect(lx, ly, 265, 94, 8, 8);
+        g2.fillRoundRect(lx, ly, 285, 94, 8, 8);
         g2.setColor(ThemePalette.BORDER);
         g2.setStroke(new BasicStroke(1.0f));
-        g2.drawRoundRect(lx, ly, 265, 94, 8, 8);
+        g2.drawRoundRect(lx, ly, 285, 94, 8, 8);
 
         g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 10));
         g2.setColor(ThemePalette.NAVY);
@@ -465,7 +483,7 @@ public class CityMapCanvas extends JPanel {
         g2.setColor(ThemePalette.ROAD_JAM);
         g2.fillRect(lx + 92, ly + 23, 12, 4);
         g2.setColor(ThemePalette.NAVY);
-        g2.drawString("Jam (>2x) / Red X = Closed", lx + 109, ly + 28);
+        g2.drawString("Jam (>1.8x) | Red X = Closed", lx + 109, ly + 28);
 
         g2.setColor(ThemePalette.TRAM_CYAN);
         g2.fillRect(lx + 10, ly + 37, 9, 9);
@@ -477,14 +495,14 @@ public class CityMapCanvas extends JPanel {
         g2.setColor(VAN_COLORS[0]);
         g2.drawLine(lx + 108, ly + 42, lx + 124, ly + 42);
         g2.setColor(ThemePalette.NAVY);
-        g2.drawString("Solid=Active, Dash=Old", lx + 128, ly + 46);
+        g2.drawString("Solid=Active, Dash=Prev", lx + 128, ly + 46);
 
         g2.setColor(Color.DARK_GRAY);
         g2.drawString("Wheel: Zoom | Right-Drag: Pan", lx + 8, ly + 66);
-        g2.drawString("Left-Click Road (in Jam/Close Mode): Disrupt", lx + 8, ly + 82);
+        g2.drawString("Left-Click Road (Jam/Close): Both Directions", lx + 8, ly + 82);
     }
 
-    private void drawHoverTooltip(Graphics2D g2, FifoCostModel costModel, TramSchedule tramSchedule) {
+    private void drawHoverTooltip(Graphics2D g2, CityGraph graph, FifoCostModel costModel, TramSchedule tramSchedule) {
         if (mouseScreenPos == null) return;
         String text = null;
         if (hoveredNode != null) {
@@ -499,10 +517,16 @@ public class CityMapCanvas extends JPanel {
                 text = String.format("Node #%d (%.0f, %.0f)", hoveredNode.id(), hoveredNode.x(), hoveredNode.y());
             }
         } else if (hoveredEdge != null) {
-            double mult = costModel.trafficMultiplier(hoveredEdge, currentTick);
-            int dynTicks = costModel.edgeTravelTicks(hoveredEdge, currentTick);
-            String status = hoveredEdge.isClosed() ? "CLOSED" : String.format("%.1fx (%d ticks)", mult, dynTicks);
-            text = String.format("Edge #%d (%d -> %d) | %s", hoveredEdge.getId(), hoveredEdge.getFrom(), hoveredEdge.getTo(), status);
+            CityEdge rev = findReverseEdge(graph, hoveredEdge);
+            boolean closed = hoveredEdge.isClosed() || (rev != null && rev.isClosed());
+            double m1 = costModel.trafficMultiplier(hoveredEdge, currentTick);
+            double m2 = (rev != null) ? costModel.trafficMultiplier(rev, currentTick) : 1.0;
+            double mult = Math.max(m1, m2);
+            int dynTicks = closed ? Integer.MAX_VALUE : costModel.edgeTravelTicks(hoveredEdge, currentTick);
+            String dir = (rev != null) ? "<->" : "->";
+            String status = closed ? "CLOSED (both ways)" : String.format("%.1fx (%d ticks)", mult, dynTicks);
+            text = String.format("Street (%d %s %d, #%d) | %s",
+                    hoveredEdge.getFrom(), dir, hoveredEdge.getTo(), hoveredEdge.getId(), status);
         }
 
         if (text == null) return;

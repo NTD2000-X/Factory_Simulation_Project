@@ -57,6 +57,15 @@ public class FulfillmentTabPanel extends JPanel {
     private final KpiCardPanel lifoCard = new KpiCardPanel("LIFO Rehandles (Proposed vs ID)", "0 vs. --");
     private final KpiCardPanel replanCard = new KpiCardPanel("Replan Latency / Makespan", "--");
     private final ValidatorBadgePanel validatorBadge = new ValidatorBadgePanel();
+    private final JComboBox<String> pickerModeCombo = new JComboBox<>(new String[]{
+            "Picker: Zone Batch + A* + 2-Opt",
+            "Picker: Round-Robin + S-Shape"
+    });
+    private final JComboBox<String> tripModeCombo = new JComboBox<>(new String[]{
+            "Trips: 0/1 Knapsack DP (Weight)",
+            "Trips: 2D Dual-Cap DP (W + Vol)",
+            "Trips: Greedy Baseline"
+    });
 
     private final Part2Validator validator = new Part2Validator();
     private final StatsCounter stats = new StatsCounter();
@@ -81,10 +90,7 @@ public class FulfillmentTabPanel extends JPanel {
         JButton loadSampleBtn = makeBtn("Load Standalone Sample");
         loadSampleBtn.addActionListener(e -> loadStandaloneDemo());
 
-        JComboBox<String> pickerModeCombo = new JComboBox<>(new String[]{
-                "Picker: Zone Batch + A* + 2-Opt",
-                "Picker: Round-Robin + S-Shape"
-        });
+        // pickerModeCombo initialized as field
         pickerModeCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
         pickerModeCombo.setMaximumSize(new Dimension(270, 28));
         pickerModeCombo.addActionListener(e -> {
@@ -94,11 +100,7 @@ public class FulfillmentTabPanel extends JPanel {
             }
         });
 
-        JComboBox<String> tripModeCombo = new JComboBox<>(new String[]{
-                "Trips: 0/1 Knapsack DP (Weight)",
-                "Trips: 2D Dual-Cap DP (W + Vol)",
-                "Trips: Greedy Baseline"
-        });
+        // tripModeCombo initialized as field
         tripModeCombo.setAlignmentX(Component.LEFT_ALIGNMENT);
         tripModeCombo.setMaximumSize(new Dimension(270, 28));
         tripModeCombo.addActionListener(e -> {
@@ -266,10 +268,20 @@ public class FulfillmentTabPanel extends JPanel {
     }
 
     private void handleAisleBlockedClick(GridPos cell) {
-        if (engine == null) return;
-        engine.onAisleBlocked(cell, standaloneTick, stats);
-        eventLog.appendLine(String.format("t=%03d | BLOCKED aisle (%d,%d) | replan=%.2f ms",
-                standaloneTick, cell.row(), cell.col(), engine.getLastReplanLatencyMs()));
+        if (engine == null || warehouseGrid == null) return;
+        if (warehouseGrid.isWall(cell) || cell.equals(warehouseGrid.getDockPos())) return;
+        if (warehouseGrid.isBlocked(cell)) {
+            engine.unblockAisle(cell, standaloneTick, stats);
+            eventLog.appendLine(String.format("t=%03d | UNBLOCKED aisle (%d,%d) | replan=%.2f ms",
+                    standaloneTick, cell.row(), cell.col(), engine.getLastReplanLatencyMs()));
+        } else {
+            engine.onAisleBlocked(cell, standaloneTick, stats);
+            eventLog.appendLine(String.format("t=%03d | BLOCKED aisle (%d,%d) | replan=%.2f ms",
+                    standaloneTick, cell.row(), cell.col(), engine.getLastReplanLatencyMs()));
+            if (engine.hasActiveWork() && !engine.hasMovableActiveWork()) {
+                eventLog.appendLine("WARNING: Pickers boxed in — click a red-X tile to unblock!");
+            }
+        }
         refreshEvidence();
         pickerCanvas.repaint();
     }
@@ -398,10 +410,17 @@ public class FulfillmentTabPanel extends JPanel {
     }
 
     public void setAlgorithmModeFromTopBar(boolean proposed) {
-        if (engine != null) {
-            engine.setUseProposedPickerMode(proposed);
-            engine.setUseKnapsackDp(proposed);
-            eventLog.appendLine("TopBar mode -> " + (proposed ? "Proposed (A*+2-Opt + Knapsack)" : "Baseline (S-Shape + Greedy)"));
-        }
+        pickerModeCombo.setSelectedIndex(proposed ? 0 : 1);
+        tripModeCombo.setSelectedIndex(proposed ? 1 : 2);
+    }
+
+    public int getStandaloneTick() { return standaloneTick; }
+
+    public boolean hasActiveWork() { return engine != null && engine.hasMovableActiveWork(); }
+
+    public String getLastValidatorStatus() {
+        if (engine == null) return "VALIDATOR: READY";
+        ValidationReport r = validator.verifyEngineState(engine);
+        return r.isValid() ? "VALIDATOR: PASS (0)" : "VALIDATOR: FAIL (" + r.getViolations().size() + ")";
     }
 }

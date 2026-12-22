@@ -14,7 +14,8 @@ import java.awt.Dimension;
 
 /**
  * Main 1440x860 (min 1280x720) 4-tab desktop window. Owned by Member 1.
- * Wires TopControlBar playback, seed, speed, and Proposed/Baseline mode to the active tab.
+ * Synchronizes TopControlBar (Play/Pause, Step +1, Reset, Speed, Seed, Mode, Tick, Validator)
+ * cleanly with whichever tab is active, and auto-pauses cleanly when a tab finishes its run.
  */
 public class MainFrame extends JFrame {
     private final TopControlBar topBar = new TopControlBar();
@@ -51,38 +52,45 @@ public class MainFrame extends JFrame {
     }
 
     private void wireControlListeners() {
+        cityTab.setOnTickChanged(t -> {
+            if (tabs.getSelectedIndex() == 2) {
+                topBar.updateTick(t);
+                topBar.setValidatorStatus(cityTab.getLastValidatorStatus());
+            }
+        });
+
         topBar.getPlayPauseBtn().addActionListener(e -> {
+            int activeTab = tabs.getSelectedIndex();
+            if (activeTab == 3) {
+                footerBar.setCursorStatus("Tab 4 uses its 'Run Benchmark Suite' buttons (no tick loop).");
+                return;
+            }
             if (simTimer.isRunning()) {
-                simTimer.stop();
-                topBar.getPlayPauseBtn().setText("Play");
-                footerBar.setCursorStatus("Paused at tick " + uiClock.currentTick());
+                stopGlobalPlay("Paused");
             } else {
                 updateTimerDelay();
                 simTimer.start();
                 topBar.getPlayPauseBtn().setText("Pause");
-                footerBar.setCursorStatus("Running active tab: " + tabs.getTitleAt(tabs.getSelectedIndex()));
+                footerBar.setCursorStatus("Running active tab: " + tabs.getTitleAt(activeTab));
             }
         });
 
         topBar.getStepBtn().addActionListener(e -> {
             if (simTimer.isRunning()) {
-                simTimer.stop();
-                topBar.getPlayPauseBtn().setText("Play");
+                stopGlobalPlay("Stepped +1");
             }
             stepSimulationTick();
         });
 
         topBar.getResetBtn().addActionListener(e -> {
-            simTimer.stop();
-            topBar.getPlayPauseBtn().setText("Play");
+            stopGlobalPlay("Simulation reset | Ready");
             uiClock.reset();
             topBar.updateTick(0);
-            topBar.setValidatorStatus("VALIDATOR: READY");
             int activeTab = tabs.getSelectedIndex();
             if (activeTab == 0) inboundTab.resetFromTopBar();
             else if (activeTab == 1) fulfillmentTab.resetFromTopBar();
             else if (activeTab == 2) cityTab.resetFromTopBar();
-            footerBar.setCursorStatus("Simulation reset | Ready");
+            refreshTopValidatorForActiveTab();
         });
 
         topBar.getSpeedSlider().addChangeListener(e -> updateTimerDelay());
@@ -91,11 +99,25 @@ public class MainFrame extends JFrame {
             long seed = ((Number) topBar.getSeedSpinner().getValue()).longValue();
             footerBar.setSeed(seed);
             inboundTab.setSeed(seed);
+            pipelineTab.setSeedFromTopBar(seed);
         });
 
         topBar.getRbProposed().addActionListener(e -> applyAlgorithmMode(true));
         topBar.getRbBaseline().addActionListener(e -> applyAlgorithmMode(false));
         topBar.getRbCompare().addActionListener(e -> applyAlgorithmMode(true));
+
+        tabs.addChangeListener(e -> {
+            if (simTimer.isRunning()) {
+                stopGlobalPlay("Switched tab — paused");
+            }
+            refreshTopValidatorForActiveTab();
+        });
+    }
+
+    private void stopGlobalPlay(String statusMsg) {
+        simTimer.stop();
+        topBar.getPlayPauseBtn().setText("Play");
+        footerBar.setCursorStatus(statusMsg);
     }
 
     private void applyAlgorithmMode(boolean proposed) {
@@ -112,20 +134,46 @@ public class MainFrame extends JFrame {
         inboundTab.setAnimationDelayMs(delayMs);
     }
 
+    private void refreshTopValidatorForActiveTab() {
+        int idx = tabs.getSelectedIndex();
+        if (idx == 0) {
+            var rep = inboundTab.getLastValidationReport();
+            topBar.setValidatorStatus(rep == null ? "VALIDATOR: READY"
+                    : (rep.isValid() ? "VALIDATOR: PASS (0)" : "VALIDATOR: FAIL (" + rep.getViolations().size() + ")"));
+        } else if (idx == 1) {
+            topBar.setValidatorStatus(fulfillmentTab.getLastValidatorStatus());
+        } else if (idx == 2) {
+            topBar.setValidatorStatus(cityTab.getLastValidatorStatus());
+        } else {
+            topBar.setValidatorStatus("VALIDATOR: READY");
+        }
+    }
+
     private void stepSimulationTick() {
-        int tick = uiClock.nextTick();
-        topBar.updateTick(tick);
         int activeTab = tabs.getSelectedIndex();
+        if (activeTab == 3) {
+            stopGlobalPlay("Tab 4 ready — click a Benchmark button to run.");
+            return;
+        }
         if (activeTab == 0) {
             inboundTab.stepFromTopBar();
-            var rep = inboundTab.getLastValidationReport();
-            if (rep != null) {
-                topBar.setValidatorStatus(rep.isValid() ? "VALIDATOR: PASS" : "VALIDATOR: FAIL (" + rep.getViolations().size() + ")");
+            int tick = uiClock.nextTick();
+            topBar.updateTick(tick);
+            if (!inboundTab.hasPendingCrates() && simTimer.isRunning()) {
+                stopGlobalPlay("Tab 1 queue completed!");
             }
         } else if (activeTab == 1) {
             fulfillmentTab.stepFromTopBar();
+            topBar.updateTick(fulfillmentTab.getStandaloneTick());
+            if (!fulfillmentTab.hasActiveWork() && simTimer.isRunning()) {
+                stopGlobalPlay("Tab 2 picking completed or paused!");
+            }
         } else if (activeTab == 2) {
             cityTab.stepFromTopBar();
+            if (!cityTab.hasActiveWork() && simTimer.isRunning()) {
+                stopGlobalPlay("Tab 3 city run completed or boxed in!");
+            }
         }
+        refreshTopValidatorForActiveTab();
     }
 }

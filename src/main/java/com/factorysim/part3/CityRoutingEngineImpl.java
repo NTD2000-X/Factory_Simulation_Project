@@ -94,6 +94,7 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
     public CityRoutingEngineImpl(CityGraph graph) {
         this.graph = graph;
         this.costModel = new FifoCostModel(new TramSchedule(graph.getTramLines()));
+        this.replanner.setRouteCache(routeCache);
     }
 
     public void setRoutingMode(TdTspSolver.RoutingMode mode) {
@@ -279,20 +280,46 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
 
     @Override
     public ReplanReport applyEvent(TrafficEvent event, int currentTick, StatsCounter stats) {
+        return applyStreetEvent(event, -1, currentTick, stats);
+    }
+
+    /**
+     * Atomically applies a traffic event to both directions of a bidirectional street (if reverseEdgeId >= 0),
+     * bumps graphEventVersion once, and replans affected or stalled active vehicles cleanly.
+     */
+    public ReplanReport applyStreetEvent(TrafficEvent event, int reverseEdgeId, int currentTick, StatsCounter stats) {
         long t0 = System.nanoTime();
         graph.bumpEventVersion();
 
+        boolean isReopen = false;
         if (event != null && event.type() != null) {
             switch (event.type()) {
                 case CLOSURE -> {
-                    CityEdge edge = graph.getEdge(event.edgeId());
-                    if (edge != null) edge.setClosed(true);
+                    CityEdge e1 = graph.getEdge(event.edgeId());
+                    if (e1 != null) e1.setClosed(true);
+                    if (reverseEdgeId >= 0) {
+                        CityEdge e2 = graph.getEdge(reverseEdgeId);
+                        if (e2 != null) e2.setClosed(true);
+                    }
                 }
                 case REOPEN -> {
-                    CityEdge edge = graph.getEdge(event.edgeId());
-                    if (edge != null) edge.setClosed(false);
+                    isReopen = true;
+                    CityEdge e1 = graph.getEdge(event.edgeId());
+                    if (e1 != null) e1.setClosed(false);
+                    if (reverseEdgeId >= 0) {
+                        CityEdge e2 = graph.getEdge(reverseEdgeId);
+                        if (e2 != null) e2.setClosed(false);
+                    }
                 }
-                case JAM -> costModel.addJam(event);
+                case JAM -> {
+                    costModel.addJam(event);
+                    if (reverseEdgeId >= 0) {
+                        costModel.addJam(new TrafficEvent(
+                                event.eventId() + "-REV", event.type(), reverseEdgeId,
+                                event.tramLineId(), event.multiplier(), event.startTick(), event.endTick()
+                        ));
+                    }
+                }
                 case TRAM_SHIFT -> {
                     int delta = (int) Math.round(event.multiplier());
                     if (delta == 0) delta = 4;
@@ -311,7 +338,11 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             String tid = (event != null && event.type() == TrafficEvent.TrafficEventType.TRAM_SHIFT)
                     ? ((event.tramLineId() == null || event.tramLineId().isBlank()) ? "*" : event.tramLineId())
                     : (event != null ? event.tramLineId() : null);
-            if (!isRemainingPathAffected(dispatch, eid, tid)) {
+
+            boolean stalled = dispatch.getRoute().totalTravelTicks() == Integer.MAX_VALUE;
+            boolean hitPrimary = isRemainingPathAffected(dispatch, eid, tid);
+            boolean hitReverse = (reverseEdgeId >= 0) && isRemainingPathAffected(dispatch, reverseEdgeId, null);
+            if (!isReopen && !stalled && !hitPrimary && !hitReverse) {
                 continue;
             }
 
@@ -327,6 +358,10 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             List<Order> newOrderSeq = replanned.orderedOrders();
             for (int i = newOrderSeq.size() - 1; i >= 0; i--) {
                 v.getCargoStack().push(newOrderSeq.get(i));
+            }
+            // If van was sitting stalled at a node and a road reopened, start moving immediately
+            if (v.getCurrentNode() == v.getNextNode() && replanned.totalTravelTicks() < Integer.MAX_VALUE) {
+                advanceVehicleNodeProgress(dispatch, currentTick);
             }
             affected++;
         }
@@ -463,6 +498,25 @@ public class CityRoutingEngineImpl implements CityRoutingEngine {
             }
         }
         return false;
+    }
+
+    public boolean hasStalledVehicles() {
+        for (ActiveDispatch d : activeDispatches.values()) {
+            if (d.getRoute().totalTravelTicks() == Integer.MAX_VALUE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean areAllActiveVehiclesStalled() {
+        if (activeDispatches.isEmpty()) return false;
+        for (ActiveDispatch d : activeDispatches.values()) {
+            if (d.getRoute().totalTravelTicks() < Integer.MAX_VALUE) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public CityGraph getGraph() { return graph; }

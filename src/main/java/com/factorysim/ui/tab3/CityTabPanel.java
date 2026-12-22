@@ -7,11 +7,13 @@ import com.factorysim.core.model.CityEdge;
 import com.factorysim.core.model.Route;
 import com.factorysim.core.model.TrafficEvent;
 import com.factorysim.core.model.Trip;
+import com.factorysim.core.model.Vehicle;
 import com.factorysim.part2.Part2FixtureLoader;
 import com.factorysim.part3.CityGraph;
 import com.factorysim.part3.CityRoutingEngineImpl;
 import com.factorysim.part3.Part3Validator;
 import com.factorysim.part3.TdTspSolver;
+import com.factorysim.ui.ThemePalette;
 import com.factorysim.ui.common.EventLogPanel;
 import com.factorysim.ui.common.KpiCardPanel;
 import com.factorysim.ui.common.ValidatorBadgePanel;
@@ -26,20 +28,24 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /**
  * [M3] Complete Tab 3 workspace:
- * Mini-City Routing with smart ahead-of-van disruptions, direct click-on-road Jam/Closure,
- * live tram timetable shifts, synced algorithm/sequencer dropdowns, and real-time Part3Validator evidence.
+ *  - Bidirectional street closures & jams (both u->v and v->u updated atomically so vans NEVER drive through red-X roads)
+ *  - Prevents closing the exact edge physically beneath a moving van (zero mid-edge contradiction)
+ *  - Automatic recovery when a closed road is REOPENED
+ *  - Clear highlighted click-mode toggle buttons, honest ETA delta wording, live cache stats & TopBar sync
  */
 public class CityTabPanel extends JPanel {
     private final CityMapCanvas mapCanvas = new CityMapCanvas();
     private final EventLogPanel eventLog = new EventLogPanel();
 
-    private final KpiCardPanel travelTimeCard = new KpiCardPanel("Fleet ETA (Proposed vs Static)", "--");
+    private final KpiCardPanel travelTimeCard = new KpiCardPanel("Fleet ETA (Active vs Static)", "--");
     private final KpiCardPanel nodesExpandedCard = new KpiCardPanel("Nodes Expanded (A* vs Dijk)", "--");
     private final KpiCardPanel cacheStatsCard = new KpiCardPanel("Route Cache (Hits / Misses)", "0 / 0");
     private final KpiCardPanel deliveredCard = new KpiCardPanel("Delivered Orders / Active Vans", "0 / 0");
@@ -51,6 +57,10 @@ public class CityTabPanel extends JPanel {
     private final JComboBox<TdTspSolver.SequencerMode> seqCombo =
             new JComboBox<>(TdTspSolver.SequencerMode.values());
 
+    private final JButton clickJamModeBtn = new JButton("Map Click: Add 3.5x Jam");
+    private final JButton clickCloseModeBtn = new JButton("Map Click: Close / Reopen Road");
+    private final JButton playBtn = new JButton("Play / Pause City Sim");
+
     private final Part3Validator validator = new Part3Validator();
     private final StatsCounter stats = new StatsCounter();
 
@@ -58,10 +68,11 @@ public class CityTabPanel extends JPanel {
     private CityRoutingEngineImpl engine;
     private int standaloneTick = 0;
     private int incidentSeq = 1;
-    private int lastPlannedProposedEta = 0;
-    private int lastPlannedStaticEta = 0;
+    private int lastPlannedActiveEta = 0;
+    private int initialStaticBaselineEta = 0;
     private String lastAStarVsDijkText = "--";
     private Timer playTimer;
+    private IntConsumer onTickChanged;
 
     public CityTabPanel() {
         setLayout(new BorderLayout(8, 8));
@@ -82,7 +93,8 @@ public class CityTabPanel extends JPanel {
             if (engine != null) {
                 TdTspSolver.RoutingMode mode = (TdTspSolver.RoutingMode) routingCombo.getSelectedItem();
                 engine.setRoutingMode(mode);
-                eventLog.appendLine("Routing mode -> " + mode + " (applies to next plan / replan)");
+                eventLog.appendLine("Routing mode -> " + mode + " (re-click Load or Reset to compare from t=0)");
+                refreshEvidence();
             }
         });
 
@@ -92,7 +104,8 @@ public class CityTabPanel extends JPanel {
             if (engine != null) {
                 TdTspSolver.SequencerMode mode = (TdTspSolver.SequencerMode) seqCombo.getSelectedItem();
                 engine.setSequencerMode(mode);
-                eventLog.appendLine("Sequencer mode -> " + mode + " (applies to next plan / replan)");
+                eventLog.appendLine("Sequencer mode -> " + mode);
+                refreshEvidence();
             }
         });
 
@@ -100,7 +113,7 @@ public class CityTabPanel extends JPanel {
         frontierCheck.setAlignmentX(Component.LEFT_ALIGNMENT);
         frontierCheck.addActionListener(e -> mapCanvas.setShowExploredFrontier(frontierCheck.isSelected()));
 
-        JButton playBtn = makeBtn("Play / Pause City Sim");
+        playBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
         playBtn.addActionListener(e -> togglePlay());
 
         JButton step1Btn = makeBtn("Step +1 Tick");
@@ -118,21 +131,21 @@ public class CityTabPanel extends JPanel {
         JButton tramShiftBtn = makeBtn("Shift Tram Timetable (+4)");
         tramShiftBtn.addActionListener(e -> injectTramShift());
 
-        JButton clickJamModeBtn = makeBtn("Map Click: Add 3.5x Jam");
+        clickJamModeBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
         clickJamModeBtn.addActionListener(e -> {
-            mapCanvas.setClickMode(CityMapCanvas.ClickMode.ADD_JAM);
-            eventLog.appendLine("Map Click Mode -> Left-click any road to add 3.5x Jam");
+            boolean already = mapCanvas.getClickMode() == CityMapCanvas.ClickMode.ADD_JAM;
+            setMapClickMode(already ? CityMapCanvas.ClickMode.INSPECT : CityMapCanvas.ClickMode.ADD_JAM);
         });
 
-        JButton clickCloseModeBtn = makeBtn("Map Click: Close / Reopen Road");
+        clickCloseModeBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
         clickCloseModeBtn.addActionListener(e -> {
-            mapCanvas.setClickMode(CityMapCanvas.ClickMode.TOGGLE_CLOSURE);
-            eventLog.appendLine("Map Click Mode -> Left-click any road to Close / Reopen");
+            boolean already = mapCanvas.getClickMode() == CityMapCanvas.ClickMode.TOGGLE_CLOSURE;
+            setMapClickMode(already ? CityMapCanvas.ClickMode.INSPECT : CityMapCanvas.ClickMode.TOGGLE_CLOSURE);
         });
 
         JButton resetViewBtn = makeBtn("Reset Map Zoom / Pan");
         resetViewBtn.addActionListener(e -> {
-            mapCanvas.setClickMode(CityMapCanvas.ClickMode.INSPECT);
+            setMapClickMode(CityMapCanvas.ClickMode.INSPECT);
             mapCanvas.resetView();
         });
 
@@ -153,7 +166,7 @@ public class CityTabPanel extends JPanel {
         controls.add(Box.createVerticalStrut(3));
         controls.add(step10Btn);
         controls.add(Box.createVerticalStrut(6));
-        controls.add(new JLabel("Live Disruptions (Smart / Click):"));
+        controls.add(new JLabel("Live Disruptions (Both Directions):"));
         controls.add(jamAheadBtn);
         controls.add(Box.createVerticalStrut(3));
         controls.add(closeAheadBtn);
@@ -199,27 +212,51 @@ public class CityTabPanel extends JPanel {
         return b;
     }
 
+    private void setMapClickMode(CityMapCanvas.ClickMode mode) {
+        mapCanvas.setClickMode(mode);
+        clickJamModeBtn.setBackground(mode == CityMapCanvas.ClickMode.ADD_JAM ? new Color(0xFEE2E2) : null);
+        clickCloseModeBtn.setBackground(mode == CityMapCanvas.ClickMode.TOGGLE_CLOSURE ? new Color(0xFEF3C7) : null);
+        clickJamModeBtn.setText(mode == CityMapCanvas.ClickMode.ADD_JAM ? "[ON] Map Click: Add 3.5x Jam" : "Map Click: Add 3.5x Jam");
+        clickCloseModeBtn.setText(mode == CityMapCanvas.ClickMode.TOGGLE_CLOSURE ? "[ON] Map Click: Close / Reopen" : "Map Click: Close / Reopen Road");
+        eventLog.appendLine("Map Click Mode -> " + mode);
+    }
+
+    public void setOnTickChanged(IntConsumer listener) {
+        this.onTickChanged = listener;
+    }
+
+    private void notifyTick() {
+        if (onTickChanged != null) {
+            onTickChanged.accept(standaloneTick);
+        }
+    }
+
     private void loadStandaloneDemo() {
-        if (playTimer.isRunning()) playTimer.stop();
+        if (playTimer.isRunning()) {
+            playTimer.stop();
+            playBtn.setText("Play / Pause City Sim");
+        }
         stats.reset();
         standaloneTick = 0;
         incidentSeq = 1;
-        lastPlannedProposedEta = 0;
-        lastPlannedStaticEta = 0;
+        lastPlannedActiveEta = 0;
+        initialStaticBaselineEta = 0;
 
         cityGraph = ScenarioLoader.loadCityGraph("/scenarios/demo_small/city_graph.json");
         engine = new CityRoutingEngineImpl(cityGraph);
-        // Apply current dropdown selections instead of ignoring them!
         engine.setRoutingMode((TdTspSolver.RoutingMode) routingCombo.getSelectedItem());
         engine.setSequencerMode((TdTspSolver.SequencerMode) seqCombo.getSelectedItem());
 
         mapCanvas.setEngine(engine);
         mapCanvas.setCurrentTick(standaloneTick);
 
-        // Seed an initial arterial rush-hour jam on edge #4 (1->2) so Proposed vs Static delta is immediately visible
-        engine.applyEvent(new TrafficEvent(
-                "JAM-INIT", TrafficEvent.TrafficEventType.JAM, 4, null, 3.2, 0, 260
-        ), 0, stats);
+        // Seed initial bidirectional rush-hour jam on street (1 <-> 2) so Proposed vs Static delta is immediately visible
+        CityEdge initEdge = cityGraph.getEdge(4);
+        int revId = findReverseEdgeId(initEdge);
+        engine.applyStreetEvent(
+                new TrafficEvent("JAM-INIT", TrafficEvent.TrafficEventType.JAM, 4, null, 3.2, 0, 260),
+                revId, 0, stats
+        );
 
         List<Trip> trips = Part2FixtureLoader.loadTrips(
                 "/scenarios/demo_small/trips_sample.json",
@@ -244,11 +281,11 @@ public class CityTabPanel extends JPanel {
             engine.dispatchVehicle(t, route, 0);
 
             if (route.totalTravelTicks() < Integer.MAX_VALUE) {
-                lastPlannedProposedEta += route.totalTravelTicks();
+                lastPlannedActiveEta += route.totalTravelTicks();
             }
             int staticReal = engine.evaluateStaticBaselineRealTime(t, 0);
             if (staticReal < Integer.MAX_VALUE) {
-                lastPlannedStaticEta += staticReal;
+                initialStaticBaselineEta += staticReal;
             }
             eventLog.appendLine(String.format("Dispatched %s (%s) -> %d stops | ETA=%d ticks [%s/%s]",
                     t.tripId(), t.vehicle().getCarId(), route.orderedStopNodes().size(),
@@ -261,6 +298,7 @@ public class CityTabPanel extends JPanel {
         lastAStarVsDijkText = String.format("%d vs %d (-%.0f%%)",
                 aStarBench.nodesExpanded, dijkBench.nodesExpanded, prunePct);
 
+        notifyTick();
         refreshEvidence();
         mapCanvas.setCurrentTick(standaloneTick);
     }
@@ -271,9 +309,11 @@ public class CityTabPanel extends JPanel {
         }
         if (playTimer.isRunning()) {
             playTimer.stop();
+            playBtn.setText("Play / Pause City Sim");
             eventLog.appendLine("t=" + standaloneTick + " | PAUSED");
         } else {
             playTimer.start();
+            playBtn.setText("Pause City Sim");
             eventLog.appendLine("t=" + standaloneTick + " | PLAYING");
         }
     }
@@ -284,6 +324,16 @@ public class CityTabPanel extends JPanel {
             return;
         }
         for (int i = 0; i < count; i++) {
+            if (!hasMovableVehicles()) {
+                if (playTimer.isRunning()) {
+                    playTimer.stop();
+                    playBtn.setText("Play / Pause City Sim");
+                }
+                if (engine.hasStalledVehicles()) {
+                    eventLog.appendLine("t=" + standaloneTick + " | PAUSED: Active van boxed in by closures — click a red-X road to reopen!");
+                }
+                break;
+            }
             standaloneTick++;
             var returned = engine.stepVehicles(standaloneTick);
             for (var v : returned) {
@@ -291,48 +341,27 @@ public class CityTabPanel extends JPanel {
             }
             if (engine.getActiveDispatches().isEmpty() && playTimer.isRunning()) {
                 playTimer.stop();
+                playBtn.setText("Play / Pause City Sim");
                 eventLog.appendLine("t=" + standaloneTick + " | All vehicles returned to depot.");
                 break;
             }
         }
+        notifyTick();
         refreshEvidence();
         mapCanvas.setCurrentTick(standaloneTick);
     }
 
-    /**
-     * Picks an upcoming edge directly ahead of an active moving van (never reusing Edge #0!)
-     * so clicking Jam or Road Closure always triggers an immediate, visible detour on the map.
-     */
+    /** Picks an upcoming street directly ahead of an active moving van and disrupts BOTH directions atomically. */
     private void injectSmartAheadIncident(TrafficEvent.TrafficEventType type) {
         if (engine == null || cityGraph == null) {
             loadStandaloneDemo();
         }
         CityEdge targetEdge = findUpcomingActiveEdge(type == TrafficEvent.TrafficEventType.JAM);
         if (targetEdge == null) {
-            eventLog.appendLine("t=" + standaloneTick + " | No active van road segment ahead (click Load demo_small City to restart).");
+            eventLog.appendLine("t=" + standaloneTick + " | No open road segment ahead of active vans.");
             return;
         }
-
-        double mult = (type == TrafficEvent.TrafficEventType.JAM) ? 3.5 : 1.0;
-        TrafficEvent ev = new TrafficEvent(
-                "UI-" + type + "-" + (incidentSeq++),
-                type,
-                targetEdge.getId(),
-                null,
-                mult,
-                standaloneTick,
-                standaloneTick + 140
-        );
-        var rep = engine.applyEvent(ev, standaloneTick, stats);
-        mapCanvas.setHighlightedEdgeId(targetEdge.getId());
-        replanCard.setValue(String.format("%.2f ms (%d van%s)", rep.replanLatencyMs(),
-                rep.affectedVehicles(), rep.affectedVehicles() == 1 ? "" : "s"));
-        eventLog.appendLine(String.format("t=%03d | %s on Edge #%d (%d->%d) -> replanned %d van(s) in %.2f ms",
-                standaloneTick, type, targetEdge.getId(), targetEdge.getFrom(), targetEdge.getTo(),
-                rep.affectedVehicles(), rep.replanLatencyMs()));
-        recomputeLivePlannedEtas();
-        refreshEvidence();
-        mapCanvas.setCurrentTick(standaloneTick);
+        applyBidirectionalDisruption(targetEdge, type, "UI");
     }
 
     private void injectTramShift() {
@@ -362,53 +391,92 @@ public class CityTabPanel extends JPanel {
         if (engine == null || edge == null) return;
         CityMapCanvas.ClickMode mode = mapCanvas.getClickMode();
         if (mode == CityMapCanvas.ClickMode.ADD_JAM) {
-            TrafficEvent jam = new TrafficEvent(
-                    "CLICK-JAM-" + (incidentSeq++),
-                    TrafficEvent.TrafficEventType.JAM,
-                    edge.getId(),
-                    null,
-                    3.5,
-                    standaloneTick,
-                    standaloneTick + 140
-            );
-            var rep = engine.applyEvent(jam, standaloneTick, stats);
-            mapCanvas.setHighlightedEdgeId(edge.getId());
-            replanCard.setValue(String.format("%.2f ms (%d vans)", rep.replanLatencyMs(), rep.affectedVehicles()));
-            eventLog.appendLine(String.format("t=%03d | CLICK JAM Edge #%d (%d->%d) | replanned=%d (%.2f ms)",
-                    standaloneTick, edge.getId(), edge.getFrom(), edge.getTo(),
-                    rep.affectedVehicles(), rep.replanLatencyMs()));
+            applyBidirectionalDisruption(edge, TrafficEvent.TrafficEventType.JAM, "CLICK");
         } else if (mode == CityMapCanvas.ClickMode.TOGGLE_CLOSURE) {
-            boolean closing = !edge.isClosed();
-            TrafficEvent ev = new TrafficEvent(
-                    (closing ? "CLICK-CLOSE-" : "CLICK-OPEN-") + (incidentSeq++),
-                    closing ? TrafficEvent.TrafficEventType.CLOSURE : TrafficEvent.TrafficEventType.REOPEN,
-                    edge.getId(),
-                    null,
-                    1.0,
-                    standaloneTick,
-                    standaloneTick + 300
-            );
-            var rep = engine.applyEvent(ev, standaloneTick, stats);
-            mapCanvas.setHighlightedEdgeId(edge.getId());
-            replanCard.setValue(String.format("%.2f ms (%d vans)", rep.replanLatencyMs(), rep.affectedVehicles()));
-            eventLog.appendLine(String.format("t=%03d | CLICK %s Edge #%d (%d->%d) | replanned=%d (%.2f ms)",
-                    standaloneTick, closing ? "CLOSE" : "REOPEN", edge.getId(), edge.getFrom(), edge.getTo(),
-                    rep.affectedVehicles(), rep.replanLatencyMs()));
+            int revId = findReverseEdgeId(edge);
+            CityEdge revEdge = (revId >= 0) ? cityGraph.getEdge(revId) : null;
+            boolean currentlyClosed = edge.isClosed() || (revEdge != null && revEdge.isClosed());
+            TrafficEvent.TrafficEventType type = currentlyClosed
+                    ? TrafficEvent.TrafficEventType.REOPEN
+                    : TrafficEvent.TrafficEventType.CLOSURE;
+            applyBidirectionalDisruption(edge, type, "CLICK");
+        }
+    }
+
+    private void applyBidirectionalDisruption(CityEdge edge, TrafficEvent.TrafficEventType type, String srcTag) {
+        int revId = findReverseEdgeId(edge);
+
+        // Guard: never close a street physically underneath a moving van mid-edge
+        if (type == TrafficEvent.TrafficEventType.CLOSURE) {
+            String occupant = findMidEdgeOccupant(edge.getFrom(), edge.getTo());
+            if (occupant != null) {
+                eventLog.appendLine(String.format("t=%03d | Cannot close (%d<->%d) while %s is mid-edge — click ahead!",
+                        standaloneTick, edge.getFrom(), edge.getTo(), occupant));
+                return;
+            }
+        }
+
+        double mult = (type == TrafficEvent.TrafficEventType.JAM) ? 3.5 : 1.0;
+        TrafficEvent ev = new TrafficEvent(
+                srcTag + "-" + type + "-" + (incidentSeq++),
+                type,
+                edge.getId(),
+                null,
+                mult,
+                standaloneTick,
+                standaloneTick + (type == TrafficEvent.TrafficEventType.JAM ? 140 : 300)
+        );
+        var rep = engine.applyStreetEvent(ev, revId, standaloneTick, stats);
+        mapCanvas.setHighlightedEdgeId(edge.getId());
+        replanCard.setValue(String.format("%.2f ms (%d van%s)", rep.replanLatencyMs(),
+                rep.affectedVehicles(), rep.affectedVehicles() == 1 ? "" : "s"));
+
+        String dir = (revId >= 0) ? "<->" : "->";
+        eventLog.appendLine(String.format("t=%03d | %s %s (%d%s%d) -> replanned %d van(s) in %.2f ms",
+                standaloneTick, srcTag, type, edge.getFrom(), dir, edge.getTo(),
+                rep.affectedVehicles(), rep.replanLatencyMs()));
+
+        if (engine.hasStalledVehicles()) {
+            eventLog.appendLine("WARNING: A van is completely boxed in! Click a red-X road to REOPEN a path.");
         }
         recomputeLivePlannedEtas();
         refreshEvidence();
         mapCanvas.setCurrentTick(standaloneTick);
     }
 
-    /** Finds an upcoming edge strictly ahead of an active van's current segment (pathCursor + 1). */
+    private String findMidEdgeOccupant(int u, int v) {
+        if (engine == null) return null;
+        for (CityRoutingEngineImpl.ActiveDispatch d : engine.getActiveDispatches().values()) {
+            Vehicle car = d.getTrip().vehicle();
+            int cur = car.getCurrentNode();
+            int nxt = car.getNextNode();
+            if (cur != nxt && ((cur == u && nxt == v) || (cur == v && nxt == u))) {
+                return car.getCarId();
+            }
+        }
+        return null;
+    }
+
+    private int findReverseEdgeId(CityEdge edge) {
+        if (cityGraph == null || edge == null) return -1;
+        for (CityEdge rev : cityGraph.outgoing(edge.getTo())) {
+            if (rev.getTo() == edge.getFrom()) {
+                return rev.getId();
+            }
+        }
+        return -1;
+    }
+
+    /** Finds an upcoming open street strictly ahead of an active van (never the occupied mid-edge segment). */
     private CityEdge findUpcomingActiveEdge(boolean preferUnjammed) {
         CityEdge fallback = null;
         for (CityRoutingEngineImpl.ActiveDispatch d : engine.getActiveDispatches().values()) {
             List<Integer> path = d.getFullNodePath();
-            int startIdx = Math.min(d.getPathCursor() + 1, Math.max(0, path.size() - 2));
+            int startIdx = d.getPathCursor() + 1;
             for (int i = startIdx; i + 1 < path.size(); i++) {
                 int u = path.get(i);
                 int v = path.get(i + 1);
+                if (findMidEdgeOccupant(u, v) != null) continue;
                 for (CityEdge e : cityGraph.outgoing(u)) {
                     if (e.getTo() == v && !e.isClosed()) {
                         if (!preferUnjammed) return e;
@@ -425,35 +493,41 @@ public class CityTabPanel extends JPanel {
 
     private void recomputeLivePlannedEtas() {
         if (engine == null) return;
-        int prop = engine.getCumulativeProposedTime();
-        int stat = engine.getCumulativeStaticTime();
+        int activeTotal = engine.getCumulativeProposedTime();
+        boolean anyUnreachable = false;
         for (CityRoutingEngineImpl.ActiveDispatch d : engine.getActiveDispatches().values()) {
             int rem = d.getRoute().totalTravelTicks();
-            if (rem < Integer.MAX_VALUE) {
-                prop += d.getTotalSimulatedTicks() + rem;
-            }
-            int st = engine.evaluateStaticBaselineRealTime(d.getTrip(), d.getTrip().dispatchTick());
-            if (st < Integer.MAX_VALUE) {
-                stat += st;
+            if (rem == Integer.MAX_VALUE) {
+                anyUnreachable = true;
+            } else {
+                activeTotal += d.getTotalSimulatedTicks() + rem;
             }
         }
-        if (prop > 0) lastPlannedProposedEta = prop;
-        if (stat > 0) lastPlannedStaticEta = stat;
+        lastPlannedActiveEta = anyUnreachable ? Integer.MAX_VALUE : activeTotal;
     }
 
     private void refreshEvidence() {
         if (engine == null) return;
-        int prop = (engine.getCumulativeProposedTime() > 0 && engine.getActiveDispatches().isEmpty())
+        int activeEta = (engine.getCumulativeProposedTime() > 0 && engine.getActiveDispatches().isEmpty())
                 ? engine.getCumulativeProposedTime()
-                : lastPlannedProposedEta;
-        int stat = (engine.getCumulativeStaticTime() > 0 && engine.getActiveDispatches().isEmpty())
+                : lastPlannedActiveEta;
+        int staticRef = (engine.getCumulativeStaticTime() > 0 && engine.getActiveDispatches().isEmpty())
                 ? engine.getCumulativeStaticTime()
-                : lastPlannedStaticEta;
-        double savedPct = (stat > 0) ? (100.0 * (stat - prop) / stat) : 0.0;
-        travelTimeCard.setValues(
-                String.format("%d vs %d ticks", prop, stat),
-                String.format("Delta: %.1f%% faster | Tick %d", savedPct, standaloneTick)
-        );
+                : initialStaticBaselineEta;
+
+        if (activeEta == Integer.MAX_VALUE) {
+            travelTimeCard.setValues("BOXED IN (No Path)", "Reopen a closed road to resume | Tick " + standaloneTick);
+        } else {
+            double savedPct = (staticRef > 0) ? (100.0 * (staticRef - activeEta) / staticRef) : 0.0;
+            String deltaStr = (savedPct >= 0.0)
+                    ? String.format("%.1f%% faster", savedPct)
+                    : String.format("+%.1f%% detour", -savedPct);
+            travelTimeCard.setValues(
+                    String.format("%d vs %d ticks", activeEta, staticRef),
+                    engine.getRoutingMode().name() + " | " + deltaStr + " | Tick " + standaloneTick
+            );
+        }
+
         nodesExpandedCard.setValues(lastAStarVsDijkText, "Total expanded: " + stats.nodesExpanded);
         cacheStatsCard.setValues(stats.cacheHits + " / " + stats.cacheMisses,
                 "Graph v" + cityGraph.getGraphEventVersion());
@@ -466,10 +540,23 @@ public class CityTabPanel extends JPanel {
         validatorBadge.update(report);
     }
 
-    // ---- Global TopControlBar hooks (compatible with all MainFrame versions) ----
+    public boolean hasMovableVehicles() {
+        if (engine == null) return false;
+        if (engine.getActiveDispatches().isEmpty()) return false;
+        return !engine.areAllActiveVehiclesStalled();
+    }
+
+    public boolean hasActiveWork() {
+        return hasMovableVehicles();
+    }
+
+    // ---- Global TopControlBar hooks ----
 
     public void stepFromTopBar() {
-        if (playTimer.isRunning()) playTimer.stop();
+        if (playTimer.isRunning()) {
+            playTimer.stop();
+            playBtn.setText("Play / Pause City Sim");
+        }
         advanceTicks(1);
     }
 
